@@ -65,12 +65,18 @@
 // ─────────────────────────────────────────────────────────────
 const YEAR = new Date().getFullYear();          // aktuelles Jahr — rollt automatisch weiter
 const TODAY = (() => { const d = new Date(); d.setHours(0,0,0,0); return d; })();
-const APP_VERSION = 'v23';                       // sichtbar unten + sollte mit sw.js CACHE_NAME übereinstimmen
+const APP_VERSION = 'v24';                       // sichtbar unten + sollte mit sw.js CACHE_NAME übereinstimmen
 
 // ── Supabase (Cloud-Sync + Login) ──
 const SUPABASE_URL = 'https://spjjxmoutbqubakvshpm.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_emWxaAYz8pR6ALmN2pk36Q_37vJ1FXW';
-const supa = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+// Sitzung bleibt dauerhaft in localStorage und wird automatisch erneuert. Ein fester
+// storageKey sorgt dafür, dass ein Update der Bibliothek die Sitzung nicht "verliert".
+const supa = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+  auth: { persistSession:true, autoRefreshToken:true, detectSessionInUrl:true, storage:window.localStorage, storageKey:'sb-spjjxmoutbqubakvshpm-auth-token' },
+});
+// Bittet den Browser, die Daten dieser Seite (inkl. Anmeldung) nicht automatisch zu löschen.
+try { navigator.storage?.persist?.(); } catch {}
 
 
 function toRoman(n) {
@@ -1507,10 +1513,14 @@ function LevelPrompt({ accent, currentLevel='normal', onPick, onClose }) {
   );
 }
 
-// Login-Overlay: Magic Link per E-Mail (kein Passwort)
+// Login-Overlay: Code oder Magic Link per E-Mail (kein Passwort).
+// Der Code ist wichtig für die installierte App auf dem iPhone: Ein Link aus der Mail
+// öffnet sich immer in Safari, und Safari teilt seinen Speicher nicht mit der
+// Home-Bildschirm-App. Mit dem Code findet die Anmeldung direkt in der App statt.
 function AuthCard({ onClose }) {
   const [email, setEmail]=React.useState('');
   const [sent, setSent]=React.useState(false);
+  const [code, setCode]=React.useState('');
   const [busy, setBusy]=React.useState(false);
   const [error, setError]=React.useState('');
   const submit=async(e)=>{
@@ -1520,10 +1530,25 @@ function AuthCard({ onClose }) {
     try {
       const { error } = await supa.auth.signInWithOtp({ email, options:{ emailRedirectTo: window.location.origin+window.location.pathname } });
       if (error) throw error;
-      setSent(true);
+      setSent(true); setCode('');
     } catch (err) { setError(err && err.message ? err.message : 'Anmeldung fehlgeschlagen.'); }
     finally { setBusy(false); }
   };
+  const verify=async(e)=>{
+    e.preventDefault();
+    const token=code.replace(/\D/g,'');
+    if (token.length<6 || busy) return;
+    setBusy(true); setError('');
+    try {
+      const { error } = await supa.auth.verifyOtp({ email, token, type:'email' });
+      if (error) throw error;
+      // onAuthStateChange schliesst das Fenster, sobald die Sitzung gespeichert ist.
+    } catch (err) { setError(err && err.message ? `Code nicht gültig: ${err.message}` : 'Code nicht gültig.'); }
+    finally { setBusy(false); }
+  };
+  const inputStyle={ width:'100%', boxSizing:'border-box', marginTop:18, padding:'12px 14px', borderRadius:12, border:'0.5px solid rgba(41,38,27,0.2)', fontFamily:'system-ui', fontSize:15, color:'#29261b', background:'rgba(41,38,27,0.03)' };
+  const primaryBtn={ width:'100%', marginTop:16, padding:'14px 0', background:'#29261b', color:'#f6f2ea', border:0, borderRadius:14, fontFamily:'system-ui', fontSize:14, fontWeight:600, cursor:busy?'default':'pointer', opacity:busy?0.6:1 };
+  const secondaryBtn={ width:'100%', marginTop:10, padding:'12px 0', background:'transparent', border:'0.5px solid rgba(41,38,27,0.25)', borderRadius:14, fontFamily:'system-ui', fontSize:14, fontWeight:500, color:'#29261b', cursor:'pointer' };
   return ReactDOM.createPortal(
     <div role="dialog" aria-modal="true" aria-label="Anmelden" style={{ position:'fixed', inset:0, zIndex:2147483647, background:'rgba(41,38,27,0.4)', display:'flex', alignItems:'center', justifyContent:'center', padding:24 }}>
       <div style={{ width:'100%', maxWidth:320, background:'#ffffff', borderRadius:22, padding:'26px 24px', boxShadow:'0 18px 50px rgba(41,38,27,0.25)', position:'relative' }}>
@@ -1531,18 +1556,21 @@ function AuthCard({ onClose }) {
         {!sent ? (
           <form onSubmit={submit}>
             <div style={{ fontFamily:'Newsreader,serif', fontSize:24, fontWeight:500, color:'#29261b', letterSpacing:'-0.01em' }}>Anmelden</div>
-            <div style={{ fontFamily:'Newsreader,serif', fontStyle:'italic', fontSize:13, color:'rgba(41,38,27,0.6)', marginTop:4, lineHeight:1.4 }}>Wir senden dir einen Magic Link — kein Passwort nötig.</div>
-            <input type="email" required autoFocus placeholder="deine@email.ch" value={email} onChange={(e)=>setEmail(e.target.value)}
-              style={{ width:'100%', boxSizing:'border-box', marginTop:18, padding:'12px 14px', borderRadius:12, border:'0.5px solid rgba(41,38,27,0.2)', fontFamily:'system-ui', fontSize:15, color:'#29261b', background:'rgba(41,38,27,0.03)' }}/>
+            <div style={{ fontFamily:'Newsreader,serif', fontStyle:'italic', fontSize:13, color:'rgba(41,38,27,0.6)', marginTop:4, lineHeight:1.4 }}>Wir senden dir einen Anmeldecode per Mail — kein Passwort nötig. Danach bleibst du auf diesem Gerät angemeldet.</div>
+            <input type="email" required autoFocus autoComplete="email" placeholder="deine@email.ch" value={email} onChange={(e)=>setEmail(e.target.value)} style={inputStyle}/>
             {error && <div style={{ fontFamily:'system-ui', fontSize:12, color:'#b3543a', marginTop:8 }}>{error}</div>}
-            <button type="submit" disabled={busy} style={{ width:'100%', marginTop:16, padding:'14px 0', background:'#29261b', color:'#f6f2ea', border:0, borderRadius:14, fontFamily:'system-ui', fontSize:14, fontWeight:600, cursor:busy?'default':'pointer', opacity:busy?0.6:1 }}>{busy?'Sende…':'Magic Link senden'}</button>
+            <button type="submit" disabled={busy} style={primaryBtn}>{busy?'Sende…':'Code senden'}</button>
           </form>
         ) : (
-          <div>
+          <form onSubmit={verify}>
             <div style={{ fontFamily:'Newsreader,serif', fontSize:24, fontWeight:500, color:'#29261b', letterSpacing:'-0.01em' }}>Prüfe deine Mails</div>
-            <div style={{ fontFamily:'Newsreader,serif', fontStyle:'italic', fontSize:14, color:'rgba(41,38,27,0.6)', marginTop:8, lineHeight:1.4 }}>Wir haben einen Anmeldelink an <b style={{ fontStyle:'normal' }}>{email}</b> geschickt. Link antippen, um dich anzumelden.</div>
-            <button onClick={onClose} style={{ width:'100%', marginTop:20, padding:'12px 0', background:'transparent', border:'0.5px solid rgba(41,38,27,0.25)', borderRadius:14, fontFamily:'system-ui', fontSize:14, fontWeight:500, color:'#29261b', cursor:'pointer' }}>Schließen</button>
-          </div>
+            <div style={{ fontFamily:'Newsreader,serif', fontStyle:'italic', fontSize:14, color:'rgba(41,38,27,0.6)', marginTop:8, lineHeight:1.4 }}>Wir haben eine Mail an <b style={{ fontStyle:'normal' }}>{email}</b> geschickt. Gib den Code daraus hier ein. Auf dem Computer kannst du auch einfach den Link antippen.</div>
+            <input type="text" inputMode="numeric" autoComplete="one-time-code" autoFocus maxLength={10} placeholder="Code" aria-label="Anmeldecode" value={code} onChange={(e)=>setCode(e.target.value.replace(/\D/g,''))}
+              style={{ ...inputStyle, fontSize:22, letterSpacing:'0.3em', textAlign:'center' }}/>
+            {error && <div style={{ fontFamily:'system-ui', fontSize:12, color:'#b3543a', marginTop:8 }}>{error}</div>}
+            <button type="submit" disabled={busy||code.length<6} style={{ ...primaryBtn, opacity:(busy||code.length<6)?0.6:1 }}>{busy?'Prüfe…':'Anmelden'}</button>
+            <button type="button" disabled={busy} onClick={()=>{setSent(false);setError('');}} style={secondaryBtn}>Andere E-Mail / neuen Code</button>
+          </form>
         )}
       </div>
     </div>, document.body
