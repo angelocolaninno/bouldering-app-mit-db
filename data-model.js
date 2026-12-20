@@ -39,13 +39,13 @@
     return value;
   }
   function week(value) {
-    if (typeof value !== 'string' || !/^\d{4}-W\d{2}$/.test(value)) fail('Buddy-Woche muss YYYY-Www entsprechen.');
+    if (typeof value !== 'string' || !/^\d{4}-W\d{2}$/.test(value)) fail('Woche muss YYYY-Www entsprechen.');
     const year = Number(value.slice(0, 4));
     const number = Number(value.slice(6));
     const firstDay = new Date(Date.UTC(year, 0, 1)).getUTCDay();
     const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
     const max = firstDay === 4 || (firstDay === 3 && leap) ? 53 : 52;
-    if (year < 1900 || number < 1 || number > max) fail(`Buddy-Woche ${value} existiert nicht.`);
+    if (year < 1900 || number < 1 || number > max) fail(`Woche ${value} existiert nicht.`);
     return value;
   }
   function level(value) {
@@ -63,15 +63,25 @@
     if (!Number.isInteger(goal) || goal < 1 || goal > 10000) fail('Jahresziel muss eine ganze Zahl zwischen 1 und 10000 sein.');
     const onboarded = own(value, 'onboarded') ? value.onboarded : false;
     if (typeof onboarded !== 'boolean') fail('Einführungsstatus muss true oder false sein.');
+    const weeklyGoal = own(value, 'weekly_goal') ? value.weekly_goal : 0;
+    if (!Number.isInteger(weeklyGoal) || weeklyGoal < 0 || weeklyGoal > 7) fail('Wochenziel muss eine ganze Zahl zwischen 0 und 7 sein.');
     return {
       goal,
       accent: color(own(value, 'accent') ? value.accent : DEFAULT_ACCENT, 'Akzentfarbe'),
       buddy_name: text(own(value, 'buddy_name') ? value.buddy_name : '', 'Buddy-Name', 100, true),
       onboarded,
+      weekly_goal: weeklyGoal,
     };
   }
+  function note(value) {
+    if (typeof value !== 'string') fail('Notiz muss Text sein.');
+    const trimmed = value.trim();
+    if (trimmed.length > 500) fail('Notiz ist zu lang (max. 500 Zeichen).');
+    if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(trimmed)) fail('Notiz enthält ungültige Zeichen.');
+    return trimmed;
+  }
   function emptySnapshot() {
-    return { checkins: [], routes: [], buddyWeeks: [], settings: null, activityTypes: [], activities: [] };
+    return { checkins: [], routes: [], buddyWeeks: [], settings: null, activityTypes: [], activities: [], notes: [], pauseWeeks: [] };
   }
   function addUnique(map, key, row, name) {
     if (map.has(key) && JSON.stringify(map.get(key)) !== JSON.stringify(row)) fail(`${name} enthält widersprüchliche doppelte Einträge für ${key}.`);
@@ -112,6 +122,14 @@
         types.set(normalized.typeId, { id: normalized.typeId, label: `Aktivität ${normalized.typeId}`.slice(0, 100), color: DEFAULT_ACCENT });
       }
     });
+    const notes = new Map();
+    array(value.notes === undefined ? [] : value.notes, 'Notizen').forEach((row) => {
+      record(row, 'Notiz');
+      const normalized = { date: date(row.date), note: note(row.note) };
+      if (normalized.note) addUnique(notes, normalized.date, normalized, 'Notizen');
+    });
+    result.notes = [...notes.values()].sort((a, b) => compare(a.date, b.date));
+    result.pauseWeeks = [...new Set(array(value.pauseWeeks === undefined ? [] : value.pauseWeeks, 'Pausen-Wochen').map(week))].sort();
     result.checkins = [...checkins.values()].sort((a, b) => compare(a.date, b.date));
     result.routes = [...routes.values()].sort((a, b) => compare(a.date, b.date));
     result.buddyWeeks = [...new Set(array(value.buddyWeeks === undefined ? [] : value.buddyWeeks, 'Buddy-Wochen').map(week))].sort();
@@ -201,11 +219,11 @@
     return legacy(values);
   }
   function hasData(snapshot) {
-    return snapshot.settings != null || ['checkins', 'routes', 'buddyWeeks', 'activityTypes', 'activities'].some((key) => snapshot[key].length > 0);
+    return snapshot.settings != null || ['checkins', 'routes', 'buddyWeeks', 'activityTypes', 'activities', 'notes', 'pauseWeeks'].some((key) => (snapshot[key] || []).length > 0);
   }
   function years(snapshot, currentYear = new Date().getFullYear()) {
     const result = new Set([Number(currentYear)]);
-    ['checkins', 'routes', 'activities'].forEach((key) => snapshot[key].forEach((row) => result.add(Number(row.date.slice(0, 4)))));
+    ['checkins', 'routes', 'activities', 'notes'].forEach((key) => (snapshot[key] || []).forEach((row) => result.add(Number(row.date.slice(0, 4)))));
     snapshot.buddyWeeks.forEach((item) => result.add(Number(item.slice(0, 4))));
     return [...result].sort((a, b) => b - a);
   }
@@ -222,7 +240,11 @@
       accent: snapshot.settings ? snapshot.settings.accent : DEFAULT_ACCENT,
       buddyName: snapshot.settings ? snapshot.settings.buddy_name : '',
       onboarded: snapshot.settings ? snapshot.settings.onboarded : false,
+      weeklyGoal: snapshot.settings ? (snapshot.settings.weekly_goal || 0) : 0,
+      notes: {},
+      pauseWeeks: (snapshot.pauseWeeks || []).filter((item) => item.startsWith(prefix)),
     };
+    (snapshot.notes || []).filter((row) => row.date.startsWith(prefix)).forEach((row) => { result.notes[row.date] = row.note; });
     snapshot.routes.filter((row) => row.date.startsWith(prefix)).forEach((row) => {
       const counts = Object.fromEntries(GRADES.filter((key) => row[key] > 0).map((key) => [key, row[key]]));
       if (Object.keys(counts).length) result.routes[row.date] = counts;
