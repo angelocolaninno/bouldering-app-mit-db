@@ -50,3 +50,20 @@ test('empty year has no highlights', () => {
   assert.equal(r.topActivity, null);
   assert.equal(r.goalPct, 0);
 });
+
+test('year review counts active weeks, weekly goal weeks and the previous year', () => {
+  const snapshot = model.validateSnapshot({
+    checkins: [{ date: '2026-03-02' }, { date: '2026-03-04' }, { date: '2026-03-09' }, { date: '2026-07-01' }, { date: '2025-05-05' }],
+    settings: { goal: 40, weekly_goal: 2 },
+  });
+  const r = review.compute(model.yearView(snapshot, 2026), { year: 2026, longestStreak: 1, badgesEarned: 0, previousTotal: 1 });
+  assert.equal(r.activeWeeks, 3);      // W10, W11, W27
+  assert.equal(r.weeklyGoal, 2);
+  assert.equal(r.goalWeeks, 1);        // nur W10 hat 2 Besuche
+  assert.equal(r.previousTotal, 1);
+  assert.equal(r.weekGrid.length, 52); // W53 erscheint nur, wenn darin geklettert wurde
+  assert.equal(r.weekGrid.filter(Boolean).length, 3);
+  assert.equal(r.weekGrid[9], true);
+  const none = review.compute(model.yearView(snapshot, 2026), { year: 2026 });
+  assert.equal(none.previousTotal, 0);
+});

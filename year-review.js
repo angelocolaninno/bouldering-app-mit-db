@@ -30,7 +30,7 @@
 
   /**
    * view: Ergebnis von SammelbuchData.yearView(snapshot, year)
-   * extra: { year, activityTypes, longestStreak, badgesEarned }
+   * extra: { year, activityTypes, longestStreak, badgesEarned, previousTotal }
    */
   function compute(view, extra) {
     const year = extra.year;
@@ -74,6 +74,9 @@
       count: topActivityId[1],
     } : null;
     const trainingTotal = [...activityCounts.values()].reduce((a, b) => a + b, 0);
+    const weeklyGoal = view.weeklyGoal || 0;
+    const goalWeeks = weeklyGoal > 0 ? [...weekCounts.values()].filter((n) => n >= weeklyGoal).length : 0;
+    const previousTotal = Number.isInteger(extra.previousTotal) && extra.previousTotal > 0 ? extra.previousTotal : 0;
 
     return {
       year,
@@ -88,6 +91,13 @@
       weekdays,
       topWeekday: topWeekday >= 0 ? { index: topWeekday, name: WEEKDAYS[topWeekday], count: weekdays[topWeekday] } : null,
       bestWeek: weekCounts.size ? Math.max(...weekCounts.values()) : 0,
+      activeWeeks: weekCounts.size,
+      // Raster für die Karte "Dranbleiben": Woche 1–52 (53 falls vorhanden), true = mindestens ein Besuch
+      weekGrid: Array.from({ length: [...weekCounts.keys()].some((k) => k === `${year}-W53`) ? 53 : 52 },
+        (_, i) => weekCounts.has(`${year}-W${String(i + 1).padStart(2, '0')}`)),
+      weeklyGoal,
+      goalWeeks,
+      previousTotal,
       longestStreak: extra.longestStreak || 0,
       levels,
       routeDays: routeDays.length,
