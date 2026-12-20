@@ -16,7 +16,32 @@ test('empty browser data stays empty, while explicit settings count as data', ()
   assert.deepEqual(model.yearView(empty, 2026), {
     checkins: [], levels: {}, routes: {}, buddyWeeks: [], activities: {},
     goal: 40, accent: '#6b6862', buddyName: '', onboarded: false,
+    weeklyGoal: 0, notes: {}, pauseWeeks: [],
   });
+});
+
+test('notes, pause weeks and weekly goal are validated, trimmed and kept in v2 backups', () => {
+  const snapshot = model.parseBackup(v2({
+    notes: [{ date: '2026-03-04', note: '  Finger gereizt  ' }, { date: '2026-03-05', note: '   ' }],
+    pauseWeeks: ['2026-W10', '2026-W10', '2025-W52'],
+    settings: { goal: 45, weekly_goal: 2 },
+  }));
+  assert.deepEqual(snapshot.notes, [{ date: '2026-03-04', note: 'Finger gereizt' }]);
+  assert.deepEqual(snapshot.pauseWeeks, ['2025-W52', '2026-W10']);
+  assert.equal(snapshot.settings.weekly_goal, 2);
+  assert.equal(model.hasData({ ...model.emptySnapshot(), notes: snapshot.notes }), true);
+  const view = model.yearView(snapshot, 2026);
+  assert.deepEqual(view.notes, { '2026-03-04': 'Finger gereizt' });
+  assert.deepEqual(view.pauseWeeks, ['2026-W10']);
+  assert.equal(view.weeklyGoal, 2);
+  assert.deepEqual(model.parseBackup(model.backup(snapshot)), snapshot);
+  assert.throws(() => model.parseBackup(v2({ settings: { weekly_goal: 8 } })), /Wochenziel/);
+  assert.throws(() => model.parseBackup(v2({ notes: [{ date: '2026-01-01', note: 'x'.repeat(501) }] })), /zu lang/);
+  assert.throws(() => model.parseBackup(v2({ pauseWeeks: ['2026-W54'] })), /existiert nicht/);
+  // Snapshots from the old database (without the new keys) stay valid.
+  const old = model.validateSnapshot({ checkins: [], settings: { goal: 40, accent: '#6b6862', buddy_name: '', onboarded: true } });
+  assert.deepEqual(old.notes, []);
+  assert.equal(old.settings.weekly_goal, 0);
 });
 
 test('legacy wrapped backups merge buddy lists and preserve training-only and route-only years', () => {
