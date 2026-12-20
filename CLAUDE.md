@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A single-page PWA "Sammelbuch" — a yearly bouldering tracker: one stamp per gym day, badges, statistics, a shareable year card. Design philosophy is radical simplicity — the main "Heute gebouldert" tap stays a single action. Grades/buddy-weeks are optional detail, entered only via "Vergangenen Tag nachtragen", never forced on the main tap. Preserve that calm when adding features.
 
-- **Live:** https://angelocolaninno.github.io/bouldering-app-mit-db/ (GitHub Pages, served from `main`). The older `bouldering-sammelapp` repo/site is decommissioned (Pages disabled) — this repo is now the only official version.
+- **Live:** https://angelocolaninno.github.io/bouldering-app-mit-db/ (GitHub Pages, served from `main`). **Not the version in daily use (as of Dec 2026):** the owner uses the older `angelocolaninno/bouldering-sammelapp` (localStorage only, no login), because this version keeps asking to log in again. Port user-facing features to both repos until that is fixed.
 - **Language:** UI text is German (de-CH).
 
 ## Architecture (the big picture)
@@ -41,6 +41,8 @@ An account loads one authenticated snapshot across all years. Every edit calls t
 `SammelnScreen` shows two optional cards between the Besuche/Streak/Monate stat row and the Jahr/Monat toggle, both hidden during demo mode and when browsing a past year (`!showDemo && !viewingPast`):
 - **`BuddyStreakCard`** — flame icon, consecutive-weeks count (`computeBuddyStreak`), "Du"/buddy status dots for the current ISO week, and a one-tap "war auch dabei" confirm button that just calls the existing `toggleBuddyWeek`. Editing an arbitrary past week still lives in NachtragenDialog ("Mit Buddy diese Woche") — this card is only a quick-access shortcut for *this* week.
 - **`HoroskopCard`** — a persistent inline card with `generateHoroskop()`'s date-seeded quote (same text all day, changes at midnight). A separate full-screen `HoroskopMoment` shows the same quote once per day, 900ms after app open, auto-dismissing after 12s or on tap. Deliberately **not** chained into any post-checkin prompt sequence — the main "Heute gebouldert" tap stays a single action.
+
+**GPS-Check-in (opt-in, local preference `sammelbuch-gps-checkin-v1`):** when enabled in Einstellungen and the app is open, `App()` asks `navigator.geolocation` on open/focus and every 2 minutes; if `gym-location.js` (`SammelbuchGym.checkPosition`) says the position is at Minimum Leutsch (Leutschenbachstrasse 44, radius 60 m + up to 30 m accuracy, fixes worse than 75 m ignored), it shows a confirm card; only "Ja, stempeln" runs the normal `onCheckin`. Never auto-stamp: the owner works right next to the gym. The position is never stored or sent. A PWA cannot track location in the background, so the app must be opened at the gym.
 
 Magic-link login via `AuthCard`. A one-time backup import merges missing rows into the selected account and preserves existing database rows/settings. Refresh runs on focus, reconnect, and every 30 seconds so another device's edits appear without relogging. See [NOTES-db.md](NOTES-db.md) for schema and deployment notes.
 
