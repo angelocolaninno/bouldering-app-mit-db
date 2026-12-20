@@ -44,6 +44,8 @@ An account loads one authenticated snapshot across all years. Every edit calls t
 
 **GPS-Check-in (opt-in, local preference `sammelbuch-gps-checkin-v1`):** when enabled in Einstellungen and the app is open, `App()` asks `navigator.geolocation` on open/focus and every 2 minutes; if `gym-location.js` (`SammelbuchGym.checkPosition`) says the position is at Minimum Leutsch (Leutschenbachstrasse 44, radius 60 m + up to 30 m accuracy, fixes worse than 75 m ignored), it shows a confirm card; only "Ja, stempeln" runs the normal `onCheckin`. Never auto-stamp: the owner works right next to the gym. The position is never stored or sent. A PWA cannot track location in the background, so the app must be opened at the gym.
 
+**Push-Erinnerung (opt-in per device):** Einstellungen › Erinnerung (`TweakReminder`, `push-reminder.js`) subscribes this device via `pushManager` and saves weekdays/time/time zone with `sammelbuch_push_save`. The Supabase Edge Function `send-reminders` (pg_cron every 15 min) sends only on chosen days and only if the day has no check-in yet; `sw.js` shows the notification and focuses the app on tap. See NOTES-db.md.
+
 Magic-link login via `AuthCard`. A one-time backup import merges missing rows into the selected account and preserves existing database rows/settings. Refresh runs on focus, reconnect, and every 30 seconds so another device's edits appear without relogging. See [NOTES-db.md](NOTES-db.md) for schema and deployment notes.
 
 `computeStats(checkins)` derives everything (total, streak, months, badges) from the checkins array. Levels are a presentation layer, never feed stats. `data-model.js` validates all dates, counts, types and settings at backup boundaries; only fields in its allowlist enter the database.

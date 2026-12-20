@@ -1,5 +1,5 @@
-const CACHE_NAME = 'sammelbuch-v28';
-const APP_SHELL = ['./Sammelbuch.html','./data-model.js','./cloud-store.js','./gym-location.js','./year-review.js','./manifest.json','./icon-192.svg','./icon-512.svg'];
+const CACHE_NAME = 'sammelbuch-v29';
+const APP_SHELL = ['./Sammelbuch.html','./data-model.js','./cloud-store.js','./gym-location.js','./year-review.js','./push-reminder.js','./manifest.json','./icon-192.svg','./icon-512.svg'];
 const CDN_URLS = [
   'https://unpkg.com/react@18.3.1/umd/react.production.min.js',
   'https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js',
@@ -37,3 +37,23 @@ async function cacheFirst(request){
     return new Response('Offline – bitte später erneut versuchen.',{status:503,headers:{'Content-Type':'text/plain; charset=utf-8'}});
   }
 }
+// Push-Erinnerung (#10): Mitteilung anzeigen; Tippen öffnet bzw. fokussiert die App.
+self.addEventListener('push',event=>{
+  let data={};
+  try { data=event.data?event.data.json():{}; } catch { data={body:event.data?event.data.text():''}; }
+  const title=typeof data.title==='string'&&data.title?data.title:'Heute Boulder-Tag?';
+  event.waitUntil(self.registration.showNotification(title,{
+    body:typeof data.body==='string'?data.body:'Dein Sammelbuch wartet auf einen Stempel.',
+    icon:'./icon-192.svg',badge:'./icon-192.svg',tag:typeof data.tag==='string'?data.tag:'boulder-reminder',
+    data:{url:new URL('./Sammelbuch.html',self.registration.scope).href},
+  }));
+});
+self.addEventListener('notificationclick',event=>{
+  event.notification.close();
+  const url=event.notification.data&&event.notification.data.url||new URL('./Sammelbuch.html',self.registration.scope).href;
+  event.waitUntil(self.clients.matchAll({type:'window',includeUncontrolled:true}).then(list=>{
+    const open=list.find(client=>client.url.startsWith(self.registration.scope));
+    if(open) return open.focus();
+    return self.clients.openWindow(url);
+  }));
+});
