@@ -68,7 +68,7 @@
 // ─────────────────────────────────────────────────────────────
 const YEAR = new Date().getFullYear();          // aktuelles Jahr — rollt automatisch weiter
 const TODAY = (() => { const d = new Date(); d.setHours(0,0,0,0); return d; })();
-const APP_VERSION = 'v29';                       // sichtbar unten + sollte mit sw.js CACHE_NAME übereinstimmen
+const APP_VERSION = 'v30';                       // sichtbar unten + sollte mit sw.js CACHE_NAME übereinstimmen
 
 // ── Supabase (Cloud-Sync + Login) ──
 const SUPABASE_URL = 'https://spjjxmoutbqubakvshpm.supabase.co';
@@ -1853,17 +1853,19 @@ const GPS_OPTIONS={enableHighAccuracy:true,timeout:20000,maximumAge:60000};
 // JAHRESRÜCKBLICK (Story-Karten wie bei Instagram / Wrapped)
 // ─────────────────────────────────────────────────────────────
 const GRADE_NAMES={ y:'Gelb', g:'Grün', o:'Orange', b:'Blau', r:'Rot', w:'Weiss', bl:'Schwarz', p:'Pink' };
-const REVIEW_CARD_MS=6500;
+const REVIEW_CARD_MS=9000;          // Standarddauer pro Karte; Karten mit Diagrammen länger (card.ms)
 const REVIEW_STYLE=`
 @keyframes yrUp{from{opacity:0;transform:translateY(22px)}to{opacity:1;transform:none}}
-@keyframes yrPop{0%{opacity:0;transform:scale(.6)}70%{opacity:1;transform:scale(1.06)}100%{transform:scale(1)}}
+@keyframes yrPop{0%{opacity:0;transform:scale(.6)}70%{opacity:1;transform:scale(1.06)}100%{opacity:1;transform:scale(1)}}
 @keyframes yrGrowY{from{transform:scaleY(0)}to{transform:scaleY(1)}}
 @keyframes yrGrowX{from{transform:scaleX(0)}to{transform:scaleX(1)}}
 @keyframes yrProgress{from{width:0}to{width:100%}}
 @keyframes yrFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}
 @keyframes yrSpin{to{transform:rotate(360deg)}}
-.yr-up{opacity:0;animation:yrUp .7s cubic-bezier(.2,.8,.2,1) forwards}
-.yr-pop{opacity:0;animation:yrPop .8s cubic-bezier(.2,.8,.2,1) forwards}
+.yr-up{opacity:0;animation:yrUp .7s cubic-bezier(.2,.8,.2,1) both}
+.yr-pop{opacity:0;animation:yrPop .8s cubic-bezier(.2,.8,.2,1) both}
+@keyframes yrPulse{0%,100%{opacity:.55}50%{opacity:1}}
+.yr-paused .yr-up,.yr-paused .yr-pop,.yr-paused .yr-anim{animation-play-state:paused}
 @media (prefers-reduced-motion: reduce){.yr-up,.yr-pop{animation:none!important;opacity:1!important}.yr-anim{animation:none!important}}
 `;
 function ReviewCount({ value, duration=1200 }) { return useCountUp(value, duration); }
@@ -1885,7 +1887,8 @@ function ReviewEyebrow({ children, color }) {
   return <div className="yr-up" style={{ fontFamily:'system-ui', fontSize:12, fontWeight:700, letterSpacing:'.22em', textTransform:'uppercase', color, animationDelay:'.05s' }}>{children}</div>;
 }
 function ReviewBig({ children, color, size=120, delay='.2s' }) {
-  return <div className="yr-pop" style={{ fontFamily:'Newsreader,serif', fontSize:size, fontWeight:400, lineHeight:.9, letterSpacing:'-0.04em', color, fontVariantNumeric:'oldstyle-nums', animationDelay:delay }}>{children}</div>;
+  // Lining + tabular: beim Hochzählen springt die Zahl nicht hin und her.
+  return <div className="yr-pop" style={{ fontFamily:'Newsreader,serif', fontSize:size, fontWeight:400, lineHeight:.95, letterSpacing:'-0.03em', color, fontVariantNumeric:'lining-nums tabular-nums', animationDelay:delay }}>{children}</div>;
 }
 function ReviewText({ children, color, delay='.45s', size=24, italic=true }) {
   return <div className="yr-up" style={{ fontFamily:'Newsreader,serif', fontStyle:italic?'italic':'normal', fontSize:size, lineHeight:1.3, color, animationDelay:delay }}>{children}</div>;
@@ -1911,7 +1914,7 @@ function reviewCards(r, accent) {
       <div style={{ marginTop:26 }}><ReviewText color="rgba(246,242,234,.7)" delay=".8s" size={19}>{r.total>0?`Von ${dateFmtLong(parseISO(r.firstDay))} bis ${dateFmtLong(parseISO(r.lastDay))}.`:'Noch ganz leer – dein Jahr wartet.'}</ReviewText></div>
       <div className="yr-up" style={{ position:'absolute', bottom:'38%', right:28, width:84, height:84, borderRadius:'50%', border:`1.5px dashed ${accent}`, animationDelay:'1s' }}><div className="yr-anim" style={{ width:'100%', height:'100%', borderRadius:'50%', borderTop:`3px solid ${soft}`, animation:'yrSpin 6s linear infinite' }}/></div>
       <Mountains color={accent} opacity={0.55}/>
-      <div className="yr-up" style={{ position:'absolute', bottom:22, left:0, right:0, textAlign:'center', fontFamily:'system-ui', fontSize:12, color:'rgba(246,242,234,.5)', animationDelay:'1.4s' }}>Tippe rechts für weiter, links für zurück</div>
+      <div className="yr-up" style={{ position:'absolute', bottom:22, left:0, right:0, textAlign:'center', fontFamily:'system-ui', fontSize:12, color:'rgba(246,242,234,.5)', animationDelay:'1.4s' }}>Tippe rechts für weiter, links für zurück.<br/>Gedrückt halten pausiert.</div>
     </>
   )});
   if (r.total===0) return cards;
@@ -1922,13 +1925,17 @@ function reviewCards(r, accent) {
         <div style={{ marginTop:30 }}><ReviewText color="rgba(246,242,234,.85)" delay=".1s" size={28}>Du warst</ReviewText></div>
         <ReviewBig color={paper} size={168}><ReviewCount value={r.total}/></ReviewBig>
         <ReviewText color="rgba(246,242,234,.85)" delay=".5s" size={28}>mal an der Wand.</ReviewText>
+        {r.previousTotal>0&&(()=>{const diff=r.total-r.previousTotal;return (
+          <div className="yr-up" style={{ marginTop:18, display:'inline-flex', alignSelf:'flex-start', alignItems:'center', gap:8, padding:'7px 14px', borderRadius:999, background:'rgba(246,242,234,.16)', fontFamily:'system-ui', fontSize:14, fontWeight:600, color:PAPER, animationDelay:'1.4s' }}>
+            {diff>0?`▲ ${diff} mehr als ${r.year-1}`:diff<0?`▼ ${-diff} weniger als ${r.year-1}`:`Genau gleich viele wie ${r.year-1}`}
+          </div>);})()}
         {r.goal>0&&(
           <div className="yr-up" style={{ marginTop:38, animationDelay:'1.1s' }}>
-            <div style={{ fontFamily:'system-ui', fontSize:13, letterSpacing:'.06em', color:'rgba(246,242,234,.75)' }}>Jahresziel {r.goal} · {r.goalPct} %</div>
+            <div style={{ fontFamily:'system-ui', fontSize:14, letterSpacing:'.04em', color:'rgba(246,242,234,.85)' }}>Jahresziel {r.goal} · {r.goalPct} %</div>
             <div style={{ marginTop:8, height:10, borderRadius:999, background:'rgba(246,242,234,.2)', overflow:'hidden' }}>
               <div className="yr-anim" style={{ height:'100%', width:`${Math.min(100,r.goalPct)}%`, background:paper, borderRadius:999, transformOrigin:'left', animation:'yrGrowX 1.2s 1.3s cubic-bezier(.2,.8,.2,1) both' }}/>
             </div>
-            <div style={{ marginTop:12, fontFamily:'Newsreader,serif', fontStyle:'italic', fontSize:20, color:paper }}>{r.goalPct>=100?'Ziel geknackt. Respekt.':`Noch ${r.goal-r.total} bis zum Ziel – fast!`}</div>
+            <div style={{ marginTop:12, fontFamily:'Newsreader,serif', fontStyle:'italic', fontSize:20, color:paper }}>{r.goalPct>=100?'Ziel geknackt. Respekt.':r.goalPct>=75?`Noch ${r.goal-r.total} bis zum Ziel – fast!`:`${r.goal-r.total} fehlen noch. Nächstes Jahr!`}</div>
           </div>
         )}
       </>
@@ -1936,7 +1943,7 @@ function reviewCards(r, accent) {
   }});
   if (r.topMonth) {
     const max=Math.max(...r.months);
-    cards.push({ id:'month', bg:paper, fg:ink, render:()=>(
+    cards.push({ id:'month', ms:10500, bg:paper, fg:ink, render:()=>(
       <>
         <ReviewEyebrow color="rgba(41,38,27,.5)">Dein stärkster Monat</ReviewEyebrow>
         <div style={{ marginTop:24 }}><ReviewBig color={ink} size={78}>{r.topMonth.name}</ReviewBig></div>
@@ -1955,7 +1962,7 @@ function reviewCards(r, accent) {
   }
   if (r.topWeekday) {
     const max=Math.max(...r.weekdays);
-    cards.push({ id:'weekday', bg:`linear-gradient(200deg, ${deep} 0%, ${ink} 100%)`, fg:paper, render:()=>(
+    cards.push({ id:'weekday', ms:10000, bg:`linear-gradient(200deg, ${deep} 0%, ${ink} 100%)`, fg:paper, render:()=>(
       <>
         <ReviewEyebrow color="rgba(246,242,234,.6)">Dein Boulder-Tag</ReviewEyebrow>
         <div style={{ marginTop:24 }}><ReviewBig color={paper} size={84}>{r.topWeekday.name}</ReviewBig></div>
@@ -1983,11 +1990,31 @@ function reviewCards(r, accent) {
       </div>
     );
   }});
+  if (r.activeWeeks>0) {
+    const weeksInYear=r.year===YEAR?Math.max(1,Math.ceil((((TODAY-new Date(r.year,0,1))/86400000)+1)/7)):52;
+    cards.push({ id:'weeks', ms:9500, bg:`linear-gradient(180deg, ${soft} 0%, ${PAPER} 100%)`, fg:ink, render:()=>(
+      <>
+        <ReviewEyebrow color="rgba(41,38,27,.55)">Dranbleiben</ReviewEyebrow>
+        <div style={{ marginTop:24, display:'flex', alignItems:'baseline', gap:12 }}>
+          <ReviewBig color={ink} size={150}><ReviewCount value={r.activeWeeks} duration={1000}/></ReviewBig>
+          <ReviewText color="rgba(41,38,27,.6)" delay=".4s" size={26}>von {weeksInYear}</ReviewText>
+        </div>
+        <ReviewText color="rgba(41,38,27,.8)" delay=".6s" size={26}>Wochen warst du mindestens einmal an der Wand.</ReviewText>
+        <div style={{ display:'grid', gridTemplateColumns:'repeat(13, 1fr)', gap:5, marginTop:34 }} aria-hidden="true">
+          {r.weekGrid.map((on,i)=>(
+            <div key={i} className="yr-anim" style={{ aspectRatio:'1', borderRadius:4, background:on?accent:'rgba(41,38,27,.1)', animation:`yrPop .4s ${0.9+i*0.025}s both` }}/>
+          ))}
+        </div>
+        {r.weeklyGoal>0&&<div className="yr-up" style={{ marginTop:26, fontFamily:'Newsreader,serif', fontStyle:'italic', fontSize:21, color:ink, animationDelay:'2.4s' }}>Dein Wochenziel ({r.weeklyGoal}×) hast du in {r.goalWeeks} {r.goalWeeks===1?'Woche':'Wochen'} geschafft.</div>}
+        {r.notes>0&&<div className="yr-up" style={{ marginTop:14, fontFamily:'system-ui', fontSize:14, color:'rgba(41,38,27,.6)', animationDelay:'2.7s' }}>Und {r.notes} {r.notes===1?'Tag hast du':'Tage hast du'} mit einer Notiz festgehalten.</div>}
+      </>
+    )});
+  }
   if (r.routeDays>0) {
     const rows=GRADES.filter((g)=>r.gradeDays[g.k]>0);
     const max=Math.max(...rows.map((g)=>r.gradeDays[g.k]));
     const hard=r.hardest&&GRADES.find((g)=>g.k===r.hardest.key);
-    cards.push({ id:'grades', bg:paper, fg:ink, render:()=>(
+    cards.push({ id:'grades', ms:11000, bg:paper, fg:ink, render:()=>(
       <>
         <ReviewEyebrow color="rgba(41,38,27,.5)">Deine Farben</ReviewEyebrow>
         <div style={{ marginTop:20 }}><ReviewText color={ink} delay=".1s" size={30} italic={false}>An {r.routeDays} Tagen hast du deine Routen notiert.</ReviewText></div>
@@ -2018,9 +2045,12 @@ function reviewCards(r, accent) {
   {
     const L=r.levels, tot=Math.max(1,L.leicht+L.normal+L.stark);
     const parts=[['leicht','Leicht'],['normal','Normal'],['stark','Stark']].map(([k,label])=>({k,label,n:L[k],pct:Math.round(L[k]/tot*100)}));
-    const top=[...parts].sort((a,b)=>b.n-a.n)[0];
+    // Nur ein klarer Spitzenreiter bekommt seinen Spruch; bei Gleichstand ist das Jahr ausgewogen.
+    const most=Math.max(...parts.map((p)=>p.n));
+    const leaders=parts.filter((p)=>p.n===most);
+    const top=leaders.length===1?leaders[0]:parts[1];
     const quip=top.k==='stark'?'Du hast dich nicht geschont.':top.k==='leicht'?'Locker bleiben ist auch eine Kunst.':'Schön ausgewogen.';
-    cards.push({ id:'intensity', bg:soft, fg:ink, render:()=>(
+    cards.push({ id:'intensity', ms:10000, bg:soft, fg:ink, render:()=>(
       <>
         <ReviewEyebrow color="rgba(41,38,27,.55)">Intensität</ReviewEyebrow>
         <div style={{ marginTop:24 }}><ReviewBig color={ink} size={70}>{quip}</ReviewBig></div>
@@ -2162,16 +2192,17 @@ function YearReviewStory({ review, accent, onClose }) {
     <div role="dialog" aria-modal="true" aria-label={`Jahresrückblick ${review.year}`} style={{ position:'fixed', inset:0, zIndex:2147483000, background:'#000', display:'flex', justifyContent:'center' }}>
       <style>{REVIEW_STYLE}</style>
       <div onPointerDown={onDown} onPointerUp={onUp} onPointerCancel={()=>{press.current=null;setPaused(false);}} onContextMenu={(e)=>e.preventDefault()}
-        style={{ position:'relative', width:'100%', maxWidth:480, height:'100%', background:card.bg, color:card.fg, overflow:'hidden', userSelect:'none', WebkitUserSelect:'none', touchAction:'manipulation', transition:'background .5s' }}>
+        className={paused?'yr-paused':''} style={{ position:'relative', width:'100%', maxWidth:480, height:'100%', background:card.bg, color:card.fg, overflow:'hidden', userSelect:'none', WebkitUserSelect:'none', touchAction:'manipulation', transition:'background .5s' }}>
         <div style={{ position:'absolute', top:'calc(env(safe-area-inset-top) + 10px)', left:12, right:12, display:'flex', gap:4, zIndex:3 }}>
           {cards.map((c,i)=>(
             <div key={c.id} style={{ flex:1, height:3, borderRadius:3, background:card.fg===INK?'rgba(41,38,27,.18)':'rgba(246,242,234,.3)', overflow:'hidden' }}>
               <div key={i===index?`${run}-${index}`:i} onAnimationEnd={i===index&&!c.final?()=>go(1):undefined}
                 style={{ height:'100%', background:card.fg, width:i<index?'100%':i>index?0:undefined,
-                  animation:i===index?(c.final?'none':`yrProgress ${REVIEW_CARD_MS}ms linear forwards`):'none', animationPlayState:paused?'paused':'running', ...(i===index&&c.final?{width:'100%'}:{}) }}/>
+                  animation:i===index?(c.final?'none':`yrProgress ${c.ms||REVIEW_CARD_MS}ms linear forwards`):'none', animationPlayState:paused?'paused':'running', ...(i===index&&c.final?{width:'100%'}:{}) }}/>
             </div>
           ))}
         </div>
+        {paused&&!card.final&&<div aria-live="polite" style={{ position:'absolute', top:'calc(env(safe-area-inset-top) + 28px)', left:16, zIndex:4, fontFamily:'system-ui', fontSize:12, fontWeight:600, letterSpacing:'.08em', textTransform:'uppercase', color:card.fg, opacity:.7, animation:'yrPulse 1.6s ease-in-out infinite' }}>❚❚ Pausiert</div>}
         <button type="button" data-review-control onClick={onClose} aria-label="Jahresrückblick schliessen"
           style={{ position:'absolute', top:'calc(env(safe-area-inset-top) + 22px)', right:12, zIndex:4, width:36, height:36, borderRadius:'50%', border:0, background:card.fg===INK?'rgba(41,38,27,.08)':'rgba(246,242,234,.15)', color:card.fg, fontSize:16, cursor:'pointer' }}>✕</button>
         <div key={`${run}-${card.id}`} style={{ position:'absolute', inset:0, padding:'calc(env(safe-area-inset-top) + 86px) 30px calc(env(safe-area-inset-bottom) + 40px)', display:'flex', flexDirection:'column', justifyContent:card.id==='intro'?'flex-start':'center' }}>
@@ -2230,7 +2261,7 @@ function App() {
   const stats=React.useMemo(()=>computeStats(activeCheckins,activePauseWeeks),[activeCheckins,activePauseWeeks]);
   const badges=React.useMemo(()=>earnedBadges(stats),[stats]);
   const [reviewOpen,setReviewOpen]=React.useState(false);
-  const review=React.useMemo(()=>reviewOpen?window.SammelbuchReview.compute(showDemo?{...appData,checkins:DEMO_CHECKINS,levels:{},routes:{},buddyWeeks:[],activities:{}}:appData,{year,activityTypes,longestStreak:stats.longestStreak,badgesEarned:badges.filter((b)=>b.earned).length}):null,[reviewOpen,appData,showDemo,year,activityTypes,stats,badges]);
+  const review=React.useMemo(()=>reviewOpen?window.SammelbuchReview.compute(showDemo?{...appData,checkins:DEMO_CHECKINS,levels:{},routes:{},buddyWeeks:[],activities:{}}:appData,{year,activityTypes,longestStreak:stats.longestStreak,badgesEarned:badges.filter((b)=>b.earned).length,previousTotal:showDemo?0:Data.yearView(snapshot,year-1).checkins.length}):null,[reviewOpen,appData,showDemo,year,activityTypes,stats,badges,snapshot]);
   const checkedInToday=activeCheckins.includes(todayISO);
 
   React.useEffect(()=>{

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sammelbuch-v29';
+const CACHE_NAME = 'sammelbuch-v30';
 const APP_SHELL = ['./Sammelbuch.html','./data-model.js','./cloud-store.js','./gym-location.js','./year-review.js','./push-reminder.js','./manifest.json','./icon-192.svg','./icon-512.svg'];
 const CDN_URLS = [
   'https://unpkg.com/react@18.3.1/umd/react.production.min.js',
