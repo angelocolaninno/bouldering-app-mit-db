@@ -60,6 +60,7 @@
   <script src="./cloud-store.js"></script>
   <script src="./year-review.js"></script>
   <script src="./gym-location.js"></script>
+  <script src="./push-reminder.js"></script>
   <script type="text/babel">
 
 // ─────────────────────────────────────────────────────────────
@@ -67,7 +68,7 @@
 // ─────────────────────────────────────────────────────────────
 const YEAR = new Date().getFullYear();          // aktuelles Jahr — rollt automatisch weiter
 const TODAY = (() => { const d = new Date(); d.setHours(0,0,0,0); return d; })();
-const APP_VERSION = 'v28';                       // sichtbar unten + sollte mit sw.js CACHE_NAME übereinstimmen
+const APP_VERSION = 'v29';                       // sichtbar unten + sollte mit sw.js CACHE_NAME übereinstimmen
 
 // ── Supabase (Cloud-Sync + Login) ──
 const SUPABASE_URL = 'https://spjjxmoutbqubakvshpm.supabase.co';
@@ -1727,6 +1728,71 @@ function TweakPassword({ email, disabled, onDone }) {
   );
 }
 
+// Push-Erinnerung (Einstellungen › Erinnerung): Wochentage + Uhrzeit, gilt pro Gerät.
+function TweakReminder({ signedIn, onNotice }) {
+  const P=window.SammelbuchPush;
+  const [plan,setPlan]=React.useState(()=>P.readPlan(localStorage));
+  const [draft,setDraft]=React.useState(()=>P.readPlan(localStorage));
+  const [busy,setBusy]=React.useState(false);
+  const env=P.environment(window);
+  // Ist das Abo auf diesem Gerät weg (z. B. Mitteilungen im System ausgeschaltet), Schalter zurücksetzen.
+  React.useEffect(()=>{
+    if (!plan.on||!env.supported) return;
+    let alive=true;
+    navigator.serviceWorker.ready.then(reg=>reg.pushManager.getSubscription()).then(sub=>{
+      if (alive&&!sub) {const next=P.writePlan(localStorage,{...plan,on:false});setPlan(next);setDraft(next);}
+    }).catch(()=>{});
+    return ()=>{alive=false;};
+  },[]);
+  const run=async(work)=>{
+    if (busy) return;
+    setBusy(true);
+    try {await work();} catch (err) {onNotice(`Erinnerung: ${err&&err.message?err.message:'unbekannter Fehler'}`);} finally {setBusy(false);}
+  };
+  const save=(nextDraft)=>run(async()=>{
+    const saved=await P.enable({client:supa,plan:nextDraft});
+    const next=P.writePlan(localStorage,{...saved,on:true});
+    setPlan(next);setDraft(next);
+    onNotice(`Erinnerung gespeichert: ${P.describe(next)}. An Tagen mit Stempel kommt keine.`);
+  });
+  const toggle=(on)=>{
+    if (on) return save(draft);
+    return run(async()=>{
+      await P.disable({client:supa});
+      const next=P.writePlan(localStorage,{...draft,on:false});
+      setPlan(next);setDraft(next);
+      onNotice('Erinnerung auf diesem Gerät ausgeschaltet.');
+    });
+  };
+  const toggleDay=(d)=>setDraft(cur=>({...cur,days:cur.days.includes(d)?cur.days.filter(x=>x!==d):[...cur.days,d].sort((a,b)=>a-b)}));
+  const changed=plan.on&&(draft.time!==plan.time||draft.days.join()!==plan.days.join());
+  const canUse=signedIn&&navigator.onLine&&env.supported&&env.permission!=='denied';
+  const dayBtn=(on)=>({appearance:'none',border:on?'1px solid #29261b':'0.5px solid rgba(41,38,27,0.25)',background:on?'#29261b':'rgba(255,255,255,0.6)',color:on?'#fff':'#29261b',borderRadius:8,padding:'5px 0',flex:1,fontFamily:'inherit',fontSize:11,fontWeight:600,cursor:'pointer'});
+  return (
+    <>
+      <div className="twk-row twk-row-h">
+        <div className="twk-lbl"><span>Erinnerung an Boulder-Tage</span></div>
+        <button type="button" className="twk-toggle" aria-label="Erinnerung an Boulder-Tage" data-on={plan.on?'1':'0'} disabled={busy||!canUse&&!plan.on} onClick={()=>toggle(!plan.on)}><i/></button>
+      </div>
+      <div className="twk-row">
+        <div style={{display:'flex',gap:4}} role="group" aria-label="Wochentage">
+          {P.DAY_LABELS.map((label,i)=>{const d=i+1,on=draft.days.includes(d);return <button key={d} type="button" aria-pressed={on} disabled={busy} style={dayBtn(on)} onClick={()=>toggleDay(d)}>{label}</button>;})}
+        </div>
+        <div style={{display:'flex',alignItems:'center',gap:8,marginTop:6}}>
+          <span style={{fontSize:11.5}}>Uhrzeit</span>
+          <input type="time" step="300" value={draft.time} disabled={busy} aria-label="Uhrzeit der Erinnerung" onChange={(e)=>{const t=(e.target.value||'').slice(0,5);if (/^\d\d:\d\d$/.test(t)) setDraft(cur=>({...cur,time:t}));}}
+            style={{padding:'5px 8px',borderRadius:8,border:'0.5px solid rgba(41,38,27,0.18)',background:'rgba(255,255,255,0.6)',fontFamily:'inherit',fontSize:12,color:'#29261b'}}/>
+        </div>
+        {changed&&<button type="button" className="twk-btn secondary" disabled={busy||!draft.days.length} onClick={()=>save(draft)}>{busy?'Speichere…':'Änderung speichern'}</button>}
+        {plan.on&&!changed&&<button type="button" className="twk-btn secondary" disabled={busy||!navigator.onLine} onClick={()=>run(async()=>{await P.sendTest({client:supa});onNotice('Test-Erinnerung ist unterwegs. Sie sollte gleich erscheinen.');})}>Test-Erinnerung schicken</button>}
+      </div>
+      <div style={{fontSize:11,color:'rgba(41,38,27,.6)',lineHeight:1.5}}>
+        {env.hint||(!signedIn?'Melde dich an, um eine Erinnerung einzurichten.':plan.on?`Aktiv auf diesem Gerät: ${P.describe(plan)}. An Tagen, an denen du schon gestempelt hast, kommt keine.`:'Eine Mitteilung an den gewählten Tagen, nur wenn du an dem Tag noch nicht gestempelt hast. Gilt nur für dieses Gerät.')}
+      </div>
+    </>
+  );
+}
+
 // Mini-Kalender im Tweaks-Panel zum Nachtragen/Löschen einzelner Tage
 function DayEditor({ year, checkins, accent, onToggle }) {
   const set=new Set(checkins);
@@ -2330,6 +2396,8 @@ function App() {
   };
   const signOut=async()=>{
     if (cloud.busy) return;
+    // Erinnerung gehört zum Konto: beim Abmelden auf diesem Gerät abbestellen (best effort).
+    try {await window.SammelbuchPush.disable({client:supa});window.SammelbuchPush.writePlan(localStorage,{...window.SammelbuchPush.readPlan(localStorage),on:false});} catch {}
     const {error}=await supa.auth.signOut({scope:'local'});
     if (error) setNotice(`Abmelden fehlgeschlagen: ${error.message}`);
   };
@@ -2391,6 +2459,7 @@ function App() {
           <TweakSection label="Aktivitäten"><TweakActivityEditor types={activityTypes} onChange={setActivityTypesPersist}/></TweakSection>
           <TweakSection label="Buddy Streak"><TweakInput label="Name des Buddy" value={appData.buddyName} placeholder="z. B. Sam" onChange={setBuddyName}/></TweakSection>
         </fieldset>
+        <TweakSection label="Erinnerung"><TweakReminder key={supaUser?.id||'signed-out'} signedIn={!!supaUser} onNotice={setNotice}/></TweakSection>
         <TweakSection label="GPS-Check-in">
           <TweakToggle label={`Nachfragen in der ${gym.name}`} value={gpsOn} onChange={setGpsPreference}/>
           <div style={{fontSize:11,color:'rgba(41,38,27,.6)',lineHeight:1.5}}>Wenn die App offen ist, prüft sie deinen Standort (nur auf diesem Gerät, er wird nicht gespeichert). Bist du in der Halle (ca. 60–90 m genau), fragt sie, ob sie den Tag stempeln soll. Gestempelt wird nur nach deinem Ja.</div>
