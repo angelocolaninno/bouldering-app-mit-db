@@ -66,7 +66,7 @@
 // ─────────────────────────────────────────────────────────────
 const YEAR = new Date().getFullYear();          // aktuelles Jahr — rollt automatisch weiter
 const TODAY = (() => { const d = new Date(); d.setHours(0,0,0,0); return d; })();
-const APP_VERSION = 'v26';                       // sichtbar unten + sollte mit sw.js CACHE_NAME übereinstimmen
+const APP_VERSION = 'v27';                       // sichtbar unten + sollte mit sw.js CACHE_NAME übereinstimmen
 
 // ── Supabase (Cloud-Sync + Login) ──
 const SUPABASE_URL = 'https://spjjxmoutbqubakvshpm.supabase.co';
@@ -225,17 +225,34 @@ function isWinter(d) { const m = d.getMonth(); return m===11||m===0||m===1; }
 function dateFmtShort(d) { return d.toLocaleDateString('de-CH',{day:'2-digit',month:'short'}); }
 function dateFmtLong(d) { return d.toLocaleDateString('de-CH',{day:'numeric',month:'long'}); }
 
-function weekStreaks(checkinSet) {
-  const weeks = new Set();
-  for (const s of checkinSet) { const d=parseISO(s); weeks.add(`${d.getFullYear()}-W${isoWeek(d)}`); }
-  const sorted = [...weeks].sort();
-  let longest=0, cur=0, last=null;
-  for (const k of sorted) {
-    const wn = Number(k.split('-W')[1]);
-    if (last!==null && wn===last+1) cur+=1; else cur=1;
-    longest = Math.max(longest,cur); last=wn;
+// Längste Folge von Wochen mit Besuch. Pausen-Wochen (Verletzung, Ferien) unterbrechen
+// die Folge nicht, zählen aber auch nicht mit.
+function weekStreaks(checkinSet, pauseWeeks=[]) {
+  const days=[...checkinSet].sort();
+  if (!days.length) return 0;
+  const visited=new Set(days.map((iso)=>isoWeekKey(parseISO(iso))));
+  const paused=new Set(pauseWeeks);
+  const cursor=parseISO(days[0]); cursor.setDate(cursor.getDate()-((cursor.getDay()+6)%7)); // Montag der ersten Woche
+  const lastKey=isoWeekKey(parseISO(days[days.length-1]));
+  let longest=0, cur=0;
+  for (let i=0;i<600;i++) {
+    const key=isoWeekKey(cursor);
+    if (visited.has(key)) { cur+=1; longest=Math.max(longest,cur); }
+    else if (!paused.has(key)) cur=0;
+    if (key===lastKey) break;
+    cursor.setDate(cursor.getDate()+7);
   }
   return longest;
+}
+// Besuche in der ISO-Woche von `date` (für das Wochenziel)
+function weekVisits(checkins, date=TODAY) {
+  const key=isoWeekKey(date);
+  return checkins.filter((iso)=>isoWeekKey(parseISO(iso))===key).length;
+}
+function weekRangeLabel(date) {
+  const mon=new Date(date); mon.setHours(0,0,0,0); mon.setDate(mon.getDate()-((mon.getDay()+6)%7));
+  const sun=new Date(mon); sun.setDate(sun.getDate()+6);
+  return `KW ${isoWeek(mon)} · ${mon.toLocaleDateString('de-CH',{day:'numeric',month:'short'})} – ${sun.toLocaleDateString('de-CH',{day:'numeric',month:'short'})}`;
 }
 
 const BADGES = [
@@ -251,11 +268,11 @@ const BADGES = [
   { id:'sammler', label:'Stammgast',     hint:'Jeden Monat mind. einmal',        glyph:'✦',   palette:['#7a6a4f','#3f3520'], condition:(s)=>s.monthsHit>=11,         earnedISO:(s)=>s.sortedDays[s.sortedDays.length-1] },
 ];
 
-function computeStats(checkins) {
+function computeStats(checkins, pauseWeeks=[]) {
   const set = new Set(checkins);
   const sortedDays = [...set].sort();
   const total = sortedDays.length;
-  const longestStreak = weekStreaks(set);
+  const longestStreak = weekStreaks(set, pauseWeeks);
   const monthsSet = new Set(sortedDays.map((d)=>parseISO(d).getMonth()));
   const monthsHit = monthsSet.size;
   const winterDays = sortedDays.filter((d)=>isWinter(parseISO(d)));
@@ -938,8 +955,9 @@ function BadgeUnlockMoment({ badge, onDone }) {
   );
 }
 
-function VizMonth({ stats, accent, todayISO, year=YEAR, levels={}, onToggle, onSetLevel, routes={}, onSetRoutes, buddyWeeks=[], onToggleBuddyWeek, activities={}, activityTypes=[] }) {
+function VizMonth({ stats, accent, todayISO, year=YEAR, levels={}, onToggle, onSetLevel, routes={}, onSetRoutes, buddyWeeks=[], onToggleBuddyWeek, activities={}, activityTypes=[], notes={}, pauseWeeks=[] }) {
   const set=new Set(stats.sortedDays);
+  const pausedSet=new Set(pauseWeeks);
   const monthNames=['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
   const [m,setM]=React.useState(()=> year===YEAR ? new Date().getMonth() : 0);
   const [sel,setSel]=React.useState(null);   // ausgewählter Tag für die Stufen-Bearbeitung
@@ -979,9 +997,10 @@ function VizMonth({ stats, accent, todayISO, year=YEAR, levels={}, onToggle, onS
           const fill=hit?levelColor(accent, levels[iso]||'normal'):'transparent';
           const dayRoutes=routes[iso];
           const dayActs=activities[iso];
+          const isPaused=pausedSet.has(isoWeekKey(parseISO(iso)));
           const circle=(
             <div style={{ width:'82%', aspectRatio:'1', borderRadius:'50%', display:'flex', alignItems:'center', justifyContent:'center',
-              background:fill, border:isToday&&!hit?`1.2px dashed ${accent}`:'none',
+              background:hit?fill:(isPaused?'repeating-linear-gradient(135deg,rgba(41,38,27,0.07) 0 3px,transparent 3px 6px)':'transparent'), border:isToday&&!hit?`1.2px dashed ${accent}`:'none',
               fontFamily:'Newsreader,serif', fontVariantNumeric:'oldstyle-nums', fontSize:16,
               color:hit?'#f6f0e1':(future?'rgba(41,38,27,0.28)':'rgba(41,38,27,0.7)'),
               boxShadow:isSel?`0 0 0 2px ${accent}`:(hit?'0 1px 4px rgba(41,38,27,0.18)':'none'), transition:'background .25s,color .25s,box-shadow .15s' }}>{d}</div>
@@ -991,6 +1010,7 @@ function VizMonth({ stats, accent, todayISO, year=YEAR, levels={}, onToggle, onS
               {circle}
               {hit&&dayRoutes&&<GradeDots counts={dayRoutes}/>}
               {dayActs&&dayActs.length>0&&<ActivityDots acts={dayActs} types={activityTypes}/>}
+              {notes[iso]&&<div title={notes[iso]} aria-label="Notiz vorhanden" style={{ width:5, height:5, marginTop:2, borderRadius:1, transform:'rotate(45deg)', background:'rgba(41,38,27,0.45)' }}/>}
             </div>
           );
           if (editable && !future) {
@@ -1073,12 +1093,16 @@ function VizSegment({ value, onChange }) {
   );
 }
 
-function SammelnScreen({ stats, accent, viz, setViz, goal, onCheckin, checkedInToday, todayISO, showDemo, year=YEAR, levels={}, routes={}, onToggleDay, onSetLevel, onNachtragen, activityTypes=[], activities={}, onToggleActivity, checkins=[], buddyWeeks, buddyName, onBuddyConfirm, canEdit=true, gpsHint='', gpsSuggest=false, onGpsConfirm, onGpsDismiss }) {
+function SammelnScreen({ stats, accent, viz, setViz, goal, weeklyGoal=0, pauseWeeks=[], notes={}, onCheckin, checkedInToday, todayISO, showDemo, year=YEAR, levels={}, routes={}, onToggleDay, onSetLevel, onNachtragen, activityTypes=[], activities={}, onToggleActivity, checkins=[], buddyWeeks, buddyName, onBuddyConfirm, canEdit=true, gpsHint='', gpsSuggest=false, onGpsConfirm, onGpsDismiss }) {
   const remaining=Math.max(0,goal-stats.total);
   const goalHint=remaining===0?'Jahresziel erreicht — stark!':`Noch ${remaining} ${remaining===1?'Besuch':'Besuche'} bis zum Jahresziel.`;
   const goalPct=Math.min(100,Math.round((stats.total/goal)*100));
   const viewingPast=year!==YEAR;
   const btnDisabled=checkedInToday||showDemo||viewingPast||!canEdit;
+  const showWeekRing=weeklyGoal>0&&!viewingPast&&!showDemo;
+  const thisWeekPaused=pauseWeeks.includes(isoWeekKey(TODAY));
+  const weekCount=weekVisits(checkins);
+  const weekPct=thisWeekPaused?100:Math.min(100,Math.round((weekCount/Math.max(1,weeklyGoal))*100));
   return (
     <div style={{ paddingBottom:110 }}>
       <div style={{ padding:'24px 20px 14px', display:'flex', alignItems:'baseline', justifyContent:'space-between' }}>
@@ -1089,6 +1113,19 @@ function SammelnScreen({ stats, accent, viz, setViz, goal, onCheckin, checkedInT
             ? <div style={{ fontFamily:'Newsreader,serif', fontStyle:'italic', fontSize:13, color:'rgba(41,38,27,0.55)', marginTop:2 }}>dabei seit {dateFmtLong(parseISO(stats.sortedDays[0]))}</div>
             : <div style={{ fontFamily:'Newsreader,serif', fontStyle:'italic', fontSize:13, color:'rgba(41,38,27,0.45)', marginTop:2 }}>noch kein Eintrag</div>}
         </div>
+        <div style={{ display:'flex', alignItems:'center', gap:10 }}>
+        {showWeekRing&&(
+          <div style={{ position:'relative', width:48, height:48 }} aria-label={thisWeekPaused?'Diese Woche Pause':`Wochenziel: ${weekCount} von ${weeklyGoal}`}>
+            <svg viewBox="0 0 48 48" width="48" height="48">
+              <circle cx="24" cy="24" r="20" fill="none" stroke="rgba(41,38,27,0.1)" strokeWidth="3"/>
+              <circle cx="24" cy="24" r="20" fill="none" stroke={thisWeekPaused?'rgba(41,38,27,0.3)':accent} strokeWidth="3" strokeDasharray={Math.PI*40} strokeDashoffset={Math.PI*40*(1-weekPct/100)} strokeLinecap="round" transform="rotate(-90 24 24)" style={{ transition:'stroke-dashoffset .5s' }}/>
+            </svg>
+            <div style={{ position:'absolute', inset:0, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', fontFamily:'Newsreader,serif', fontVariantNumeric:'oldstyle-nums', color:'#29261b' }}>
+              <div style={{ fontSize:thisWeekPaused?11:14, lineHeight:1, fontWeight:500 }}>{thisWeekPaused?'Pause':`${Math.min(weekCount,99)}/${weeklyGoal}`}</div>
+              <div style={{ fontSize:8, color:'rgba(41,38,27,0.45)', fontFamily:'system-ui', letterSpacing:'.06em', textTransform:'uppercase', marginTop:1 }}>Woche</div>
+            </div>
+          </div>
+        )}
         <div style={{ position:'relative', width:64, height:64 }}>
           <svg viewBox="0 0 64 64" width="64" height="64">
             <circle cx="32" cy="32" r="28" fill="none" stroke="rgba(41,38,27,0.1)" strokeWidth="3"/>
@@ -1096,8 +1133,9 @@ function SammelnScreen({ stats, accent, viz, setViz, goal, onCheckin, checkedInT
           </svg>
           <div style={{ position:'absolute', inset:0, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', fontFamily:'Newsreader,serif', fontVariantNumeric:'oldstyle-nums', color:'#29261b' }}>
             <div style={{ fontSize:18, lineHeight:1, fontWeight:500 }}>{goalPct}</div>
-            <div style={{ fontSize:9, color:'rgba(41,38,27,0.45)', fontFamily:'system-ui', letterSpacing:'.06em', textTransform:'uppercase', marginTop:1 }}>Ziel</div>
+            <div style={{ fontSize:9, color:'rgba(41,38,27,0.45)', fontFamily:'system-ui', letterSpacing:'.06em', textTransform:'uppercase', marginTop:1 }}>{showWeekRing?'Jahr':'Ziel'}</div>
           </div>
+        </div>
         </div>
       </div>
       <div style={{ display:'flex', alignItems:'baseline', justifyContent:'space-between', gap:8, padding:'2px 20px 14px', borderBottom:'0.5px solid rgba(41,38,27,0.1)' }}>
@@ -1134,7 +1172,7 @@ function SammelnScreen({ stats, accent, viz, setViz, goal, onCheckin, checkedInT
       </div>
       <div style={{ minHeight:220 }}>
         {viz==='heat'&&<VizHeatmap stats={stats} accent={accent} todayISO={todayISO} year={year} levels={levels}/>}
-        {viz==='month'&&<VizMonth stats={stats} accent={accent} todayISO={todayISO} year={year} levels={levels} routes={routes} activities={activities} activityTypes={activityTypes}/>}{/* nur Anzeige — Bearbeiten über „Vergangenen Tag nachtragen" */}
+        {viz==='month'&&<VizMonth stats={stats} accent={accent} todayISO={todayISO} year={year} levels={levels} routes={routes} activities={activities} activityTypes={activityTypes} notes={notes} pauseWeeks={pauseWeeks}/>}{/* nur Anzeige — Bearbeiten über „Vergangenen Tag nachtragen" */}
       </div>
       <div style={{ padding:'24px 20px 0' }}>
         {!showDemo&&onNachtragen&&(
@@ -1469,8 +1507,29 @@ function CheckinMoment({ motion, total, todayDate, accent, onDone }) {
 const ACCENT_OPTIONS = ['#6b6862','#6b7a4b','#b3543a','#4a5a6a'];
 
 // Vollbild-Dialog zum Nachtragen vergangener Tage (nutzt die editierbare Monatsansicht)
-function NachtragenDialog({ year, checkins, accent, levels={}, onToggle, onSetLevel, routes={}, onSetRoutes, buddyWeeks=[], onToggleBuddyWeek, activities={}, activityTypes=[], onToggleActivity, onClose }) {
+function DayNoteEditor({ date, note='', onSave }) {
+  const [draft,setDraft]=React.useState(note);
+  React.useEffect(()=>setDraft(note),[note,date]);
+  const changed=draft.trim()!==note;
+  return (
+    <div style={{marginTop:14}}>
+      <div style={{fontSize:13,fontWeight:600}}>Notiz</div>
+      <textarea aria-label="Notiz zum Tag" value={draft} maxLength={500} rows={2} disabled={!onSave} placeholder="z. B. neues Projekt am Überhang" onChange={(e)=>setDraft(e.target.value)}
+        style={{display:'block',width:'100%',boxSizing:'border-box',marginTop:6,padding:'8px 10px',borderRadius:10,border:'0.5px solid rgba(41,38,27,0.2)',background:'#fff',fontFamily:'system-ui',fontSize:16,color:'#29261b',resize:'vertical'}}/>
+      <div style={{display:'flex',gap:8,marginTop:6}}>
+        <button type="button" disabled={!onSave||!changed} onClick={()=>onSave(date,draft)} style={{padding:'7px 14px',borderRadius:999,border:0,background:(!onSave||!changed)?'rgba(41,38,27,0.08)':'#29261b',color:(!onSave||!changed)?'rgba(41,38,27,0.45)':'#f6f2ea',fontSize:13,fontWeight:500,cursor:(!onSave||!changed)?'default':'pointer'}}>Notiz speichern</button>
+        {note&&<button type="button" disabled={!onSave} onClick={()=>onSave(date,'')} style={{padding:'7px 14px',borderRadius:999,border:'0.5px solid rgba(41,38,27,0.2)',background:'transparent',color:'rgba(179,84,58,0.9)',fontSize:13,cursor:'pointer'}}>Löschen</button>}
+      </div>
+    </div>
+  );
+}
+
+function NachtragenDialog({ year, checkins, accent, levels={}, onToggle, onSetLevel, routes={}, onSetRoutes, buddyWeeks=[], onToggleBuddyWeek, activities={}, activityTypes=[], onToggleActivity, notes={}, onSetNote, pauseWeeks=[], onTogglePause, onClose }) {
   const [activityDate,setActivityDate]=React.useState(()=>year===YEAR?isoDay(TODAY):`${year}-01-01`);
+  const validDate=!!activityDate&&activityDate.startsWith(`${year}-`);
+  const weekKey=validDate?isoWeekKey(parseISO(activityDate)):null;
+  const isPaused=!!weekKey&&pauseWeeks.includes(weekKey);
+  const pausedThisYear=[...pauseWeeks].sort();
   return (
     <div style={{ position:'absolute', inset:0, zIndex:150, background:'rgba(246,242,234,0.98)', backdropFilter:'blur(10px)', WebkitBackdropFilter:'blur(10px)', display:'flex', flexDirection:'column', padding:'calc(env(safe-area-inset-top) + 28px) 22px calc(env(safe-area-inset-bottom) + 24px)', overflowY:'auto' }}>
       <div style={{ display:'flex', alignItems:'flex-start', justifyContent:'space-between', gap:12 }}>
@@ -1484,15 +1543,32 @@ function NachtragenDialog({ year, checkins, accent, levels={}, onToggle, onSetLe
         Tippe einen Tag an — er wird gestempelt. Nochmal tippen entfernt ihn wieder.
       </div>
       <div style={{ marginTop:8 }}>
-        <VizMonth stats={{ sortedDays: checkins }} accent={accent} todayISO={isoDay(TODAY)} year={year} levels={levels} onToggle={onToggle} onSetLevel={onSetLevel} routes={routes} onSetRoutes={onSetRoutes} buddyWeeks={buddyWeeks} onToggleBuddyWeek={onToggleBuddyWeek} activities={activities} activityTypes={activityTypes}/>
+        <VizMonth stats={{ sortedDays: checkins }} accent={accent} todayISO={isoDay(TODAY)} year={year} levels={levels} onToggle={onToggle} onSetLevel={onSetLevel} routes={routes} onSetRoutes={onSetRoutes} buddyWeeks={buddyWeeks} onToggleBuddyWeek={onToggleBuddyWeek} activities={activities} activityTypes={activityTypes} notes={notes} pauseWeeks={pauseWeeks}/>
       </div>
-      {activityTypes.length>0&&<div style={{margin:'18px 0 24px',padding:16,background:'rgba(41,38,27,.04)',borderRadius:14}}>
-        <label style={{fontSize:13,fontWeight:600}}>Training nachtragen
-          <input aria-label="Trainingsdatum" type="date" value={activityDate} min={`${year}-01-01`} max={year===YEAR?isoDay(TODAY):`${year}-12-31`} onChange={(e)=>setActivityDate(e.target.value)} style={{display:'block',marginTop:8,padding:8,fontSize:16}}/>
+      <div style={{margin:'18px 0 24px',padding:16,background:'rgba(41,38,27,.04)',borderRadius:14,fontFamily:'system-ui',color:'#29261b'}}>
+        <label style={{fontSize:13,fontWeight:600}}>Notiz, Pause und Training für einen Tag
+          <input aria-label="Datum" type="date" value={activityDate} min={`${year}-01-01`} max={year===YEAR?isoDay(TODAY):`${year}-12-31`} onChange={(e)=>setActivityDate(e.target.value)} style={{display:'block',marginTop:8,padding:8,fontSize:16}}/>
         </label>
-        <ActivityRow types={activityTypes} todayISO={activityDate} activities={activities} onToggle={activityDate&&activityDate.startsWith(`${year}-`)?onToggleActivity:null}/>
-        <div style={{fontSize:12,opacity:.65,marginTop:8}}>Trainings sind unabhängig von einem Boulder-Tag.</div>
-      </div>}
+        {validDate&&<DayNoteEditor date={activityDate} note={notes[activityDate]||''} onSave={onSetNote}/>}
+        {validDate&&(
+          <div style={{marginTop:14,display:'flex',alignItems:'center',justifyContent:'space-between',gap:10}}>
+            <div>
+              <div style={{fontSize:13,fontWeight:600}}>Pause-Woche</div>
+              <div style={{fontSize:12,opacity:.65}}>{weekRangeLabel(parseISO(activityDate))} · Streak reisst nicht</div>
+            </div>
+            <button type="button" disabled={!onTogglePause} onClick={()=>onTogglePause(weekKey,!isPaused)}
+              style={{padding:'7px 14px',borderRadius:999,border:isPaused?`1px solid ${accent}`:'0.5px solid rgba(41,38,27,0.2)',background:isPaused?accent:'rgba(41,38,27,0.04)',color:isPaused?'#f6f0e1':'#29261b',fontSize:13,fontWeight:500,cursor:'pointer',whiteSpace:'nowrap'}}>
+              {isPaused?'✓ Pause':'Pausieren'}
+            </button>
+          </div>
+        )}
+        {pausedThisYear.length>0&&<div style={{fontSize:12,opacity:.6,marginTop:6}}>Pausen {year}: {pausedThisYear.map((w)=>`KW ${Number(w.slice(6))}`).join(', ')}</div>}
+        {activityTypes.length>0&&validDate&&<div style={{marginTop:14}}>
+          <div style={{fontSize:13,fontWeight:600}}>Training</div>
+          <ActivityRow types={activityTypes} todayISO={activityDate} activities={activities} onToggle={onToggleActivity}/>
+          <div style={{fontSize:12,opacity:.65,marginTop:8}}>Trainings sind unabhängig von einem Boulder-Tag.</div>
+        </div>}
+      </div>
       <button onClick={onClose} style={{ marginTop:'auto', padding:'16px 24px', background:'#29261b', color:'#f6f2ea', border:0, borderRadius:16, fontFamily:'Newsreader,serif', fontSize:18, fontWeight:500, cursor:'pointer', boxShadow:'0 12px 30px rgba(41,38,27,0.18)' }}>Fertig</button>
     </div>
   );
@@ -1733,7 +1809,9 @@ function App() {
   const activeRoutes=showDemo?{}:appData.routes;
   const activeActivities=showDemo?{}:activities;
   const activeBuddyWeeks=showDemo?[]:appData.buddyWeeks;
-  const stats=React.useMemo(()=>computeStats(activeCheckins),[activeCheckins]);
+  const activePauseWeeks=showDemo?[]:appData.pauseWeeks;
+  const activeNotes=showDemo?{}:appData.notes;
+  const stats=React.useMemo(()=>computeStats(activeCheckins,activePauseWeeks),[activeCheckins,activePauseWeeks]);
   const badges=React.useMemo(()=>earnedBadges(stats),[stats]);
   const checkedInToday=activeCheckins.includes(todayISO);
 
@@ -1785,7 +1863,7 @@ function App() {
     const before=new Set(badges.filter(b=>b.earned).map(b=>b.id));
     if (await mutate({kind:'checkin',date:todayISO,on:true})) {
       const fresh=Data.yearView(store.getState().snapshot,YEAR);
-      setNewlyEarnedBadges(earnedBadges(computeStats(fresh.checkins)).filter(b=>b.earned&&!before.has(b.id)));
+      setNewlyEarnedBadges(earnedBadges(computeStats(fresh.checkins,fresh.pauseWeeks)).filter(b=>b.earned&&!before.has(b.id)));
       setCheckinActive(true);
       return true;
     }
@@ -1843,6 +1921,9 @@ function App() {
   const setDayLevel=(date,level)=>mutate({kind:'level',date,level});
   const setRouteCounts=(date,color,value)=>mutate({kind:'route',date,color,value});
   const toggleBuddyWeek=(week,on)=>mutate({kind:'buddy',week,on});
+  const togglePauseWeek=(week,on)=>mutate({kind:'pause',week,on});
+  const setDayNote=(date,note)=>mutate({kind:'note',date,note:note.trim()});
+  const setWeeklyGoal=(weekly_goal)=>mutate({kind:'settings',patch:{weekly_goal}});
   const toggleActivity=(date,typeId)=>mutate({kind:'activity',date,typeId,on:!(activities[date]||[]).includes(typeId)});
   const setGoal=(goal)=>mutate({kind:'settings',patch:{goal,onboarded:true}});
   const setAccent=(accent)=>mutate({kind:'settings',patch:{accent}});
@@ -1932,13 +2013,13 @@ function App() {
           <button className="twk-btn secondary" style={{margin:'8px 0 0 8px'}} onClick={()=>saveBackup(legacy.snapshot,'-lokal')}>Lokale Daten sichern</button>
         </div>}
         <div style={{position:'relative',zIndex:1}}>
-          {tab==='sammeln'&&<SammelnScreen stats={stats} accent={appData.accent} viz={viz} setViz={setViz} goal={appData.goal} onCheckin={onCheckin} checkedInToday={checkedInToday} todayISO={todayISO} showDemo={showDemo} year={year} levels={activeLevels} routes={activeRoutes} onNachtragen={()=>setNachtragenOpen(true)} activityTypes={activityTypes} activities={activeActivities} onToggleActivity={canEdit?toggleActivity:null} checkins={activeCheckins} buddyWeeks={activeBuddyWeeks} buddyName={appData.buddyName} onBuddyConfirm={canEdit?(week)=>toggleBuddyWeek(week,true):null} canEdit={canEdit} gpsHint={gpsActive?gpsStatus:''} gpsSuggest={gpsSuggest} onGpsConfirm={onGpsConfirm} onGpsDismiss={onGpsDismiss}/>}
+          {tab==='sammeln'&&<SammelnScreen stats={stats} accent={appData.accent} viz={viz} setViz={setViz} goal={appData.goal} weeklyGoal={showDemo?0:appData.weeklyGoal} pauseWeeks={activePauseWeeks} notes={activeNotes} onCheckin={onCheckin} checkedInToday={checkedInToday} todayISO={todayISO} showDemo={showDemo} year={year} levels={activeLevels} routes={activeRoutes} onNachtragen={()=>setNachtragenOpen(true)} activityTypes={activityTypes} activities={activeActivities} onToggleActivity={canEdit?toggleActivity:null} checkins={activeCheckins} buddyWeeks={activeBuddyWeeks} buddyName={appData.buddyName} onBuddyConfirm={canEdit?(week)=>toggleBuddyWeek(week,true):null} canEdit={canEdit} gpsHint={gpsActive?gpsStatus:''} gpsSuggest={gpsSuggest} onGpsConfirm={onGpsConfirm} onGpsDismiss={onGpsDismiss}/>}
           {tab==='erfolge'&&<ErfolgeScreen stats={stats} badges={badges}/>}
           {tab==='jahr'&&<JahrScreen stats={stats} badges={badges} accent={appData.accent} year={year} levels={activeLevels} activityTypes={activityTypes} activities={activeActivities}/>}
         </div>
         <BottomNav tab={tab} setTab={setTab}/>
         {checkinActive&&<CheckinMoment motion={motion} total={stats.total} todayDate={TODAY} accent={appData.accent} onDone={onCheckinDone}/>}
-        {nachtragenOpen&&<NachtragenDialog year={year} checkins={appData.checkins} accent={appData.accent} levels={appData.levels} onToggle={canEdit?toggleDay:null} onSetLevel={canEdit?setDayLevel:null} routes={appData.routes} onSetRoutes={canEdit?setRouteCounts:null} buddyWeeks={appData.buddyWeeks} onToggleBuddyWeek={canEdit?toggleBuddyWeek:null} activities={activities} activityTypes={activityTypes} onToggleActivity={canEdit?toggleActivity:null} onClose={()=>setNachtragenOpen(false)}/>}
+        {nachtragenOpen&&<NachtragenDialog year={year} checkins={appData.checkins} accent={appData.accent} levels={appData.levels} onToggle={canEdit?toggleDay:null} onSetLevel={canEdit?setDayLevel:null} routes={appData.routes} onSetRoutes={canEdit?setRouteCounts:null} buddyWeeks={appData.buddyWeeks} onToggleBuddyWeek={canEdit?toggleBuddyWeek:null} activities={activities} activityTypes={activityTypes} onToggleActivity={canEdit?toggleActivity:null} notes={appData.notes} onSetNote={canEdit?setDayNote:null} pauseWeeks={appData.pauseWeeks} onTogglePause={canEdit?togglePauseWeek:null} onClose={()=>setNachtragenOpen(false)}/>}
         {authOpen&&<AuthCard onClose={()=>setAuthOpen(false)}/>}
         {horoskopVisible&&<HoroskopMoment stats={stats} todayISO={todayISO} onDone={()=>setHoroskopVisible(false)}/>}
         {!checkinActive&&newlyEarnedBadges.length>0&&<BadgeUnlockMoment badge={newlyEarnedBadges[0]} onDone={onBadgeUnlockDone}/>}
@@ -1952,7 +2033,8 @@ function App() {
         </TweakSection>
         <fieldset key={supaUser?.id||'signed-out'} disabled={!canEdit} style={{border:0,padding:0,margin:0,display:'contents'}}>
           <TweakSection label="Stil"><TweakColor label="Akzent" value={appData.accent} options={ACCENT_OPTIONS} onChange={setAccent}/></TweakSection>
-          <TweakSection label="Jahresziel"><TweakInput label="Besuche pro Jahr" value={String(appData.goal)} onChange={(value)=>{const goal=Number(value);if(Number.isInteger(goal)&&goal>=1&&goal<=10000)return setGoal(goal);setNotice('Bitte ein Jahresziel zwischen 1 und 10000 eingeben.');return false;}}/></TweakSection>
+          <TweakSection label="Ziele"><TweakInput label="Besuche pro Jahr" value={String(appData.goal)} onChange={(value)=>{const goal=Number(value);if(Number.isInteger(goal)&&goal>=1&&goal<=10000)return setGoal(goal);setNotice('Bitte ein Jahresziel zwischen 1 und 10000 eingeben.');return false;}}/>
+            <TweakInput label="Wochenziel (Besuche pro Woche, 0 = aus)" value={String(appData.weeklyGoal)} onChange={(value)=>{const n=Number(value);if(Number.isInteger(n)&&n>=0&&n<=7)return setWeeklyGoal(n);setNotice('Bitte ein Wochenziel zwischen 0 und 7 eingeben.');return false;}}/></TweakSection>
           <TweakSection label="Aktivitäten"><TweakActivityEditor types={activityTypes} onChange={setActivityTypesPersist}/></TweakSection>
           <TweakSection label="Buddy Streak"><TweakInput label="Name des Buddy" value={appData.buddyName} placeholder="z. B. Sam" onChange={setBuddyName}/></TweakSection>
         </fieldset>

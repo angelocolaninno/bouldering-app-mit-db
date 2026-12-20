@@ -16,10 +16,13 @@ Supabase ist die einzige schreibbare Quelle für Boulder-Tage, Routen, Buddy-Woc
 - `user_settings`: Jahresziel, Akzentfarbe, Buddy-Name und Einrichtungsstatus.
 - `activity_types`: private Aktivitätsnamen und Farben.
 - `activity_logs`: private Trainingsdaten je Aktivitätsart und Datum.
+- `day_notes`: optionale Notiz pro Tag (max. 500 Zeichen).
+- `pause_weeks`: als Pause markierte ISO-Wochen; sie unterbrechen den Streak nicht.
+- `user_settings.weekly_goal`: Wochenziel 0–7 (0 = aus).
 
 Alle Tabellen nutzen Row-Level Security und beschränken Zugriff auf `auth.uid()`. Die App lädt und schreibt Daten über `sammelbuch_snapshot` und `sammelbuch_mutate`. Beide Funktionen verlangen ein angemeldetes Konto; Schreibaufträge prüfen zusätzlich die erwartete Benutzer-ID.
 
-Das Schema liegt in `supabase/migrations/20260927081924_database_first_tracker.sql`. Der Versionsname stimmt mit dem Eintrag in der produktiven Supabase-Migrationsliste überein.
+Das Schema liegt in `supabase/migrations/20260927081924_database_first_tracker.sql` und `20261220190000_notes_weekly_goal_pause.sql` (additiv; zuerst in der Datenbank einspielen, dann die App ausliefern). Lokal testen: beide Migrationen und `supabase/tests/*.sql` gegen eine Postgres-Testdatenbank mit Stub-`auth`-Schema. Der Versionsname stimmt mit dem Eintrag in der produktiven Supabase-Migrationsliste überein.
 
 ## Lokale Entwicklung
 
