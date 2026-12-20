@@ -1513,67 +1513,112 @@ function LevelPrompt({ accent, currentLevel='normal', onPick, onClose }) {
   );
 }
 
-// Login-Overlay: Code oder Magic Link per E-Mail (kein Passwort).
-// Der Code ist wichtig für die installierte App auf dem iPhone: Ein Link aus der Mail
-// öffnet sich immer in Safari, und Safari teilt seinen Speicher nicht mit der
-// Home-Bildschirm-App. Mit dem Code findet die Anmeldung direkt in der App statt.
+// Login-Overlay: Passwort oder Magic Link per E-Mail.
+// Das Passwort ist wichtig für die installierte App auf dem iPhone: Ein Link aus der
+// Mail öffnet sich immer in Safari, und Safari teilt seinen Speicher nicht mit der
+// Home-Bildschirm-App. Mit dem Passwort findet die Anmeldung direkt in der App statt.
+// (Ein Code in der Mail ginge auch, braucht in Supabase aber einen eigenen SMTP-Dienst.)
 function AuthCard({ onClose }) {
+  const [mode, setMode]=React.useState('password');
   const [email, setEmail]=React.useState('');
+  const [password, setPassword]=React.useState('');
   const [sent, setSent]=React.useState(false);
-  const [code, setCode]=React.useState('');
   const [busy, setBusy]=React.useState(false);
   const [error, setError]=React.useState('');
-  const submit=async(e)=>{
+  const sendLink=async(e)=>{
     e.preventDefault();
     if (!email || busy) return;
     setBusy(true); setError('');
     try {
       const { error } = await supa.auth.signInWithOtp({ email, options:{ emailRedirectTo: window.location.origin+window.location.pathname } });
       if (error) throw error;
-      setSent(true); setCode('');
+      setSent(true);
     } catch (err) { setError(err && err.message ? err.message : 'Anmeldung fehlgeschlagen.'); }
     finally { setBusy(false); }
   };
-  const verify=async(e)=>{
+  const signIn=async(e)=>{
     e.preventDefault();
-    const token=code.replace(/\D/g,'');
-    if (token.length<6 || busy) return;
+    if (!email || !password || busy) return;
     setBusy(true); setError('');
     try {
-      const { error } = await supa.auth.verifyOtp({ email, token, type:'email' });
+      const { error } = await supa.auth.signInWithPassword({ email, password });
       if (error) throw error;
       // onAuthStateChange schliesst das Fenster, sobald die Sitzung gespeichert ist.
-    } catch (err) { setError(err && err.message ? `Code nicht gültig: ${err.message}` : 'Code nicht gültig.'); }
+    } catch (err) {
+      const invalid=err && (err.code==='invalid_credentials' || /invalid login/i.test(err.message||''));
+      setError(invalid ? 'E-Mail oder Passwort stimmt nicht. Noch kein Passwort? Melde dich einmal per Link an und lege es in den Einstellungen fest.' : (err && err.message ? err.message : 'Anmeldung fehlgeschlagen.'));
+    }
     finally { setBusy(false); }
   };
-  const inputStyle={ width:'100%', boxSizing:'border-box', marginTop:18, padding:'12px 14px', borderRadius:12, border:'0.5px solid rgba(41,38,27,0.2)', fontFamily:'system-ui', fontSize:15, color:'#29261b', background:'rgba(41,38,27,0.03)' };
+  const inputStyle={ width:'100%', boxSizing:'border-box', marginTop:12, padding:'12px 14px', borderRadius:12, border:'0.5px solid rgba(41,38,27,0.2)', fontFamily:'system-ui', fontSize:15, color:'#29261b', background:'rgba(41,38,27,0.03)' };
   const primaryBtn={ width:'100%', marginTop:16, padding:'14px 0', background:'#29261b', color:'#f6f2ea', border:0, borderRadius:14, fontFamily:'system-ui', fontSize:14, fontWeight:600, cursor:busy?'default':'pointer', opacity:busy?0.6:1 };
-  const secondaryBtn={ width:'100%', marginTop:10, padding:'12px 0', background:'transparent', border:'0.5px solid rgba(41,38,27,0.25)', borderRadius:14, fontFamily:'system-ui', fontSize:14, fontWeight:500, color:'#29261b', cursor:'pointer' };
+  const linkBtn={ appearance:'none', width:'100%', marginTop:12, padding:'6px 0', background:'transparent', border:0, fontFamily:'system-ui', fontSize:13, color:'rgba(41,38,27,0.65)', textDecoration:'underline', cursor:'pointer' };
+  const title={ fontFamily:'Newsreader,serif', fontSize:24, fontWeight:500, color:'#29261b', letterSpacing:'-0.01em' };
+  const hint={ fontFamily:'Newsreader,serif', fontStyle:'italic', fontSize:13, color:'rgba(41,38,27,0.6)', marginTop:4, lineHeight:1.4 };
+  const errorLine=error && <div style={{ fontFamily:'system-ui', fontSize:12, color:'#b3543a', marginTop:8, lineHeight:1.4 }}>{error}</div>;
+  const emailInput=<input type="email" required autoFocus autoComplete="username" placeholder="deine@email.ch" value={email} onChange={(e)=>setEmail(e.target.value)} style={{ ...inputStyle, marginTop:18 }}/>;
   return ReactDOM.createPortal(
     <div role="dialog" aria-modal="true" aria-label="Anmelden" style={{ position:'fixed', inset:0, zIndex:2147483647, background:'rgba(41,38,27,0.4)', display:'flex', alignItems:'center', justifyContent:'center', padding:24 }}>
       <div style={{ width:'100%', maxWidth:320, background:'#ffffff', borderRadius:22, padding:'26px 24px', boxShadow:'0 18px 50px rgba(41,38,27,0.25)', position:'relative' }}>
         <button onClick={onClose} aria-label="Schließen" style={{ position:'absolute', top:14, right:14, width:30, height:30, borderRadius:'50%', border:0, background:'rgba(41,38,27,0.08)', color:'#29261b', fontSize:13, cursor:'pointer' }}>✕</button>
-        {!sent ? (
-          <form onSubmit={submit}>
-            <div style={{ fontFamily:'Newsreader,serif', fontSize:24, fontWeight:500, color:'#29261b', letterSpacing:'-0.01em' }}>Anmelden</div>
-            <div style={{ fontFamily:'Newsreader,serif', fontStyle:'italic', fontSize:13, color:'rgba(41,38,27,0.6)', marginTop:4, lineHeight:1.4 }}>Wir senden dir einen Anmeldecode per Mail — kein Passwort nötig. Danach bleibst du auf diesem Gerät angemeldet.</div>
-            <input type="email" required autoFocus autoComplete="email" placeholder="deine@email.ch" value={email} onChange={(e)=>setEmail(e.target.value)} style={inputStyle}/>
-            {error && <div style={{ fontFamily:'system-ui', fontSize:12, color:'#b3543a', marginTop:8 }}>{error}</div>}
-            <button type="submit" disabled={busy} style={primaryBtn}>{busy?'Sende…':'Code senden'}</button>
+        {mode==='password' ? (
+          <form onSubmit={signIn}>
+            <div style={title}>Anmelden</div>
+            <div style={hint}>Mit E-Mail und Passwort bleibst du auf diesem Gerät angemeldet, auch in der App auf dem Home-Bildschirm.</div>
+            {emailInput}
+            <input type="password" required autoComplete="current-password" placeholder="Passwort" value={password} onChange={(e)=>setPassword(e.target.value)} style={inputStyle}/>
+            {errorLine}
+            <button type="submit" disabled={busy} style={primaryBtn}>{busy?'Melde an…':'Anmelden'}</button>
+            <button type="button" onClick={()=>{setMode('link');setError('');}} style={linkBtn}>Kein Passwort? Link per Mail schicken</button>
+          </form>
+        ) : !sent ? (
+          <form onSubmit={sendLink}>
+            <div style={title}>Link per Mail</div>
+            <div style={hint}>Wir senden dir einen Anmeldelink. Auf dem iPhone öffnet er sich in Safari: Lege dort in den Einstellungen ein Passwort fest und melde dich damit in der App an.</div>
+            {emailInput}
+            {errorLine}
+            <button type="submit" disabled={busy} style={primaryBtn}>{busy?'Sende…':'Link senden'}</button>
+            <button type="button" onClick={()=>{setMode('password');setError('');}} style={linkBtn}>Zurück zur Anmeldung mit Passwort</button>
           </form>
         ) : (
-          <form onSubmit={verify}>
-            <div style={{ fontFamily:'Newsreader,serif', fontSize:24, fontWeight:500, color:'#29261b', letterSpacing:'-0.01em' }}>Prüfe deine Mails</div>
-            <div style={{ fontFamily:'Newsreader,serif', fontStyle:'italic', fontSize:14, color:'rgba(41,38,27,0.6)', marginTop:8, lineHeight:1.4 }}>Wir haben eine Mail an <b style={{ fontStyle:'normal' }}>{email}</b> geschickt. Gib den Code daraus hier ein. Auf dem Computer kannst du auch einfach den Link antippen.</div>
-            <input type="text" inputMode="numeric" autoComplete="one-time-code" autoFocus maxLength={10} placeholder="Code" aria-label="Anmeldecode" value={code} onChange={(e)=>setCode(e.target.value.replace(/\D/g,''))}
-              style={{ ...inputStyle, fontSize:22, letterSpacing:'0.3em', textAlign:'center' }}/>
-            {error && <div style={{ fontFamily:'system-ui', fontSize:12, color:'#b3543a', marginTop:8 }}>{error}</div>}
-            <button type="submit" disabled={busy||code.length<6} style={{ ...primaryBtn, opacity:(busy||code.length<6)?0.6:1 }}>{busy?'Prüfe…':'Anmelden'}</button>
-            <button type="button" disabled={busy} onClick={()=>{setSent(false);setError('');}} style={secondaryBtn}>Andere E-Mail / neuen Code</button>
-          </form>
+          <div>
+            <div style={title}>Prüfe deine Mails</div>
+            <div style={{ ...hint, fontSize:14, marginTop:8 }}>Wir haben einen Anmeldelink an <b style={{ fontStyle:'normal' }}>{email}</b> geschickt. Link antippen, um dich anzumelden.</div>
+            <button onClick={onClose} style={{ width:'100%', marginTop:20, padding:'12px 0', background:'transparent', border:'0.5px solid rgba(41,38,27,0.25)', borderRadius:14, fontFamily:'system-ui', fontSize:14, fontWeight:500, color:'#29261b', cursor:'pointer' }}>Schließen</button>
+          </div>
         )}
       </div>
     </div>, document.body
+  );
+}
+
+// Passwort für das eingeloggte Konto festlegen oder ändern (Einstellungen › Dein Konto).
+function TweakPassword({ email, disabled, onDone }) {
+  const [pw,setPw]=React.useState('');
+  const [busy,setBusy]=React.useState(false);
+  const save=async(e)=>{
+    e.preventDefault();
+    if (busy) return;
+    if (pw.length<8) {onDone('Das Passwort braucht mindestens 8 Zeichen.');return;}
+    setBusy(true);
+    try {
+      const { error } = await supa.auth.updateUser({ password:pw });
+      if (error) throw error;
+      setPw('');
+      onDone('Passwort gespeichert. Du kannst dich jetzt überall mit E-Mail und Passwort anmelden.');
+    } catch (err) {
+      const reauth=err && (err.code==='reauthentication_needed' || /reauthenticat/i.test(err.message||''));
+      onDone(reauth ? 'Bitte melde dich kurz ab und wieder an (per Link), dann klappt das Festlegen des Passworts.' : `Passwort nicht gespeichert: ${err && err.message ? err.message : 'unbekannter Fehler'}`);
+    } finally { setBusy(false); }
+  };
+  return (
+    <form className="twk-row" onSubmit={save}>
+      <div className="twk-lbl"><span>Passwort festlegen</span></div>
+      <input type="text" autoComplete="username" value={email||''} readOnly hidden/>
+      <input type="password" autoComplete="new-password" value={pw} minLength={8} placeholder="mind. 8 Zeichen" disabled={disabled||busy} onChange={(e)=>setPw(e.target.value)}
+        style={{ width:'100%', boxSizing:'border-box', padding:'6px 8px', borderRadius:8, border:'0.5px solid rgba(41,38,27,0.18)', background:'rgba(255,255,255,0.6)', fontFamily:'inherit', fontSize:11.5, color:'#29261b' }}/>
+      <button type="submit" className="twk-btn secondary" disabled={disabled||busy||!pw}>{busy?'Speichere…':'Passwort speichern'}</button>
+    </form>
   );
 }
 
@@ -1833,6 +1878,7 @@ function App() {
       <TweaksPanel title="Einstellungen">
         <TweakSection label="Dein Konto">
           {statusPanel(true)}
+          {supaUser&&navigator.onLine&&<TweakPassword email={supaUser.email} disabled={cloud.busy} onDone={setNotice}/>}
           {supaUser&&<button className="twk-btn secondary" disabled={cloud.busy} onClick={signOut}>Auf diesem Gerät abmelden</button>}
         </TweakSection>
         <fieldset key={supaUser?.id||'signed-out'} disabled={!canEdit} style={{border:0,padding:0,margin:0,display:'contents'}}>
