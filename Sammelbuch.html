@@ -58,6 +58,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.min.js"></script>
   <script src="./data-model.js"></script>
   <script src="./cloud-store.js"></script>
+  <script src="./year-review.js"></script>
   <script src="./gym-location.js"></script>
   <script type="text/babel">
 
@@ -66,7 +67,7 @@
 // ─────────────────────────────────────────────────────────────
 const YEAR = new Date().getFullYear();          // aktuelles Jahr — rollt automatisch weiter
 const TODAY = (() => { const d = new Date(); d.setHours(0,0,0,0); return d; })();
-const APP_VERSION = 'v26';                       // sichtbar unten + sollte mit sw.js CACHE_NAME übereinstimmen
+const APP_VERSION = 'v27';                       // sichtbar unten + sollte mit sw.js CACHE_NAME übereinstimmen
 
 // ── Supabase (Cloud-Sync + Login) ──
 const SUPABASE_URL = 'https://spjjxmoutbqubakvshpm.supabase.co';
@@ -1073,7 +1074,7 @@ function VizSegment({ value, onChange }) {
   );
 }
 
-function SammelnScreen({ stats, accent, viz, setViz, goal, onCheckin, checkedInToday, todayISO, showDemo, year=YEAR, levels={}, routes={}, onToggleDay, onSetLevel, onNachtragen, activityTypes=[], activities={}, onToggleActivity, checkins=[], buddyWeeks, buddyName, onBuddyConfirm, canEdit=true, gpsHint='', gpsSuggest=false, onGpsConfirm, onGpsDismiss }) {
+function SammelnScreen({ stats, accent, viz, setViz, goal, onReview, onCheckin, checkedInToday, todayISO, showDemo, year=YEAR, levels={}, routes={}, onToggleDay, onSetLevel, onNachtragen, activityTypes=[], activities={}, onToggleActivity, checkins=[], buddyWeeks, buddyName, onBuddyConfirm, canEdit=true, gpsHint='', gpsSuggest=false, onGpsConfirm, onGpsDismiss }) {
   const remaining=Math.max(0,goal-stats.total);
   const goalHint=remaining===0?'Jahresziel erreicht — stark!':`Noch ${remaining} ${remaining===1?'Besuch':'Besuche'} bis zum Jahresziel.`;
   const goalPct=Math.min(100,Math.round((stats.total/goal)*100));
@@ -1128,6 +1129,13 @@ function SammelnScreen({ stats, accent, viz, setViz, goal, onCheckin, checkedInT
       </div>
       {!showDemo&&!viewingPast&&(
         <div style={{ padding:'12px 20px 0' }}><HoroskopCard stats={stats} todayISO={todayISO}/></div>
+      )}
+      {!showDemo&&!viewingPast&&onReview&&TODAY.getMonth()===11&&stats.total>0&&(
+        <div style={{ padding:'12px 20px 0' }}>
+          <button type="button" onClick={onReview} style={{ width:'100%', padding:'12px 16px', borderRadius:14, border:`0.5px solid ${accent}`, background:'transparent', color:'#29261b', display:'flex', alignItems:'center', justifyContent:'space-between', fontFamily:'system-ui', fontSize:14, cursor:'pointer' }}>
+            <span>✦ Dein Jahresrückblick {year} ist da</span><span style={{ color:accent }}>▶</span>
+          </button>
+        </div>
       )}
       <div style={{ padding:'14px 0 4px' }}>
         <VizSegment value={viz} onChange={setViz}/>
@@ -1270,7 +1278,7 @@ function MiniHeatmap({ stats, accent, year=YEAR, levels={} }) {
   );
 }
 
-function JahrScreen({ stats, badges, accent, year=YEAR, levels={}, activityTypes=[], activities={} }) {
+function JahrScreen({ stats, badges, accent, year=YEAR, levels={}, activityTypes=[], activities={}, onReview }) {
   const earned=badges.filter((b)=>b.earned);
   const highlight=earned.slice(-4);
   const [busy,setBusy]=React.useState(false);
@@ -1300,6 +1308,15 @@ function JahrScreen({ stats, badges, accent, year=YEAR, levels={}, activityTypes
       <div style={{ padding:'24px 20px 14px' }}>
         <div style={{ fontSize:12, letterSpacing:'.12em', color:'rgba(41,38,27,0.5)', textTransform:'uppercase', fontFamily:'system-ui', fontWeight:600 }}>Jahr</div>
         <div style={{ fontSize:13, color:'rgba(41,38,27,0.55)', marginTop:4, fontFamily:'Newsreader,serif', fontStyle:'italic' }}>Eine Karte zum Behalten oder Teilen.</div>
+        {onReview&&stats.total>0&&(
+          <button type="button" onClick={onReview} style={{ width:'100%', marginTop:16, padding:'16px 18px', border:0, borderRadius:16, background:`linear-gradient(135deg, ${accent} 0%, ${mixHex(accent,INK,0.55)} 100%)`, color:'#f6f2ea', display:'flex', alignItems:'center', justifyContent:'space-between', cursor:'pointer', boxShadow:'0 12px 30px rgba(41,38,27,0.2)' }}>
+            <span style={{ textAlign:'left' }}>
+              <span style={{ display:'block', fontFamily:'system-ui', fontSize:11, letterSpacing:'.18em', textTransform:'uppercase', opacity:.75, fontWeight:700 }}>Jahresrückblick</span>
+              <span style={{ display:'block', fontFamily:'Newsreader,serif', fontSize:22, marginTop:2 }}>Dein Boulderjahr {year} ansehen</span>
+            </span>
+            <span style={{ fontSize:26 }}>▶</span>
+          </button>
+        )}
       </div>
       <div style={{ padding:'8px 16px 16px' }}>
         <div style={{ background:'#fbf8f1', borderRadius:22, padding:'28px 24px 22px', border:'0.5px solid rgba(41,38,27,0.12)', boxShadow:'0 1px 0 rgba(255,255,255,0.5) inset,0 18px 50px rgba(41,38,27,0.14)', position:'relative', overflow:'hidden' }}>
@@ -1690,6 +1707,339 @@ function legacySignature(snapshot) {
 const GPS_KEY='sammelbuch-gps-checkin-v1';
 const GPS_DISMISSED_KEY='sammelbuch-gps-dismissed-v1';
 const GPS_OPTIONS={enableHighAccuracy:true,timeout:20000,maximumAge:60000};
+// ─────────────────────────────────────────────────────────────
+// JAHRESRÜCKBLICK (Story-Karten wie bei Instagram / Wrapped)
+// ─────────────────────────────────────────────────────────────
+const GRADE_NAMES={ y:'Gelb', g:'Grün', o:'Orange', b:'Blau', r:'Rot', w:'Weiss', bl:'Schwarz', p:'Pink' };
+const REVIEW_CARD_MS=6500;
+const REVIEW_STYLE=`
+@keyframes yrUp{from{opacity:0;transform:translateY(22px)}to{opacity:1;transform:none}}
+@keyframes yrPop{0%{opacity:0;transform:scale(.6)}70%{opacity:1;transform:scale(1.06)}100%{transform:scale(1)}}
+@keyframes yrGrowY{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+@keyframes yrGrowX{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes yrProgress{from{width:0}to{width:100%}}
+@keyframes yrFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}
+@keyframes yrSpin{to{transform:rotate(360deg)}}
+.yr-up{opacity:0;animation:yrUp .7s cubic-bezier(.2,.8,.2,1) forwards}
+.yr-pop{opacity:0;animation:yrPop .8s cubic-bezier(.2,.8,.2,1) forwards}
+@media (prefers-reduced-motion: reduce){.yr-up,.yr-pop{animation:none!important;opacity:1!important}.yr-anim{animation:none!important}}
+`;
+function ReviewCount({ value, duration=1200 }) { return useCountUp(value, duration); }
+function useCountUp(target, duration=1200, delay=250) {
+  const [value,setValue]=React.useState(0);
+  React.useEffect(()=>{
+    const reduce=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduce||!target) { setValue(target); return; }
+    let raf, start;
+    const timer=setTimeout(()=>{
+      const step=(t)=>{ if (start===undefined) start=t; const p=Math.min(1,(t-start)/duration); setValue(Math.round(target*(1-Math.pow(1-p,3)))); if (p<1) raf=requestAnimationFrame(step); };
+      raf=requestAnimationFrame(step);
+    },delay);
+    return ()=>{ clearTimeout(timer); cancelAnimationFrame(raf); };
+  },[target]);
+  return value;
+}
+function ReviewEyebrow({ children, color }) {
+  return <div className="yr-up" style={{ fontFamily:'system-ui', fontSize:12, fontWeight:700, letterSpacing:'.22em', textTransform:'uppercase', color, animationDelay:'.05s' }}>{children}</div>;
+}
+function ReviewBig({ children, color, size=120, delay='.2s' }) {
+  return <div className="yr-pop" style={{ fontFamily:'Newsreader,serif', fontSize:size, fontWeight:400, lineHeight:.9, letterSpacing:'-0.04em', color, fontVariantNumeric:'oldstyle-nums', animationDelay:delay }}>{children}</div>;
+}
+function ReviewText({ children, color, delay='.45s', size=24, italic=true }) {
+  return <div className="yr-up" style={{ fontFamily:'Newsreader,serif', fontStyle:italic?'italic':'normal', fontSize:size, lineHeight:1.3, color, animationDelay:delay }}>{children}</div>;
+}
+function Mountains({ color, opacity=0.35 }) {
+  return (
+    <svg viewBox="0 0 400 160" preserveAspectRatio="none" style={{ position:'absolute', left:0, right:0, bottom:0, width:'100%', height:'34%', opacity }} aria-hidden="true">
+      <path className="yr-anim" d="M0 160 L70 70 L120 115 L190 25 L260 105 L310 60 L400 140 L400 160 Z" fill={color} style={{ animation:'yrUp 1.2s .2s both' }}/>
+      <path d="M190 25 L172 48 L184 44 L192 56 L201 42 L208 46 Z" fill="rgba(255,255,255,.75)"/>
+    </svg>
+  );
+}
+
+function reviewCards(r, accent) {
+  const paper=PAPER, ink=INK;
+  const deep=mixHex(accent,INK,0.55), soft=mixHex(accent,PAPER,0.72);
+  const cards=[];
+  cards.push({ id:'intro', bg:`radial-gradient(120% 80% at 80% 0%, ${mixHex(accent,INK,0.2)} 0%, ${ink} 60%)`, fg:paper, render:()=>(
+    <>
+      <ReviewEyebrow color="rgba(246,242,234,.6)">Sammelbuch · {toRoman(r.year)}</ReviewEyebrow>
+      <div style={{ marginTop:28 }}><ReviewText color="rgba(246,242,234,.75)" delay=".15s" size={26}>Dein Boulderjahr</ReviewText></div>
+      <ReviewBig color={paper} size={132} delay=".3s">{r.year}</ReviewBig>
+      <div style={{ marginTop:26 }}><ReviewText color="rgba(246,242,234,.7)" delay=".8s" size={19}>{r.total>0?`Von ${dateFmtLong(parseISO(r.firstDay))} bis ${dateFmtLong(parseISO(r.lastDay))}.`:'Noch ganz leer – dein Jahr wartet.'}</ReviewText></div>
+      <div className="yr-up" style={{ position:'absolute', bottom:'38%', right:28, width:84, height:84, borderRadius:'50%', border:`1.5px dashed ${accent}`, animationDelay:'1s' }}><div className="yr-anim" style={{ width:'100%', height:'100%', borderRadius:'50%', borderTop:`3px solid ${soft}`, animation:'yrSpin 6s linear infinite' }}/></div>
+      <Mountains color={accent} opacity={0.55}/>
+      <div className="yr-up" style={{ position:'absolute', bottom:22, left:0, right:0, textAlign:'center', fontFamily:'system-ui', fontSize:12, color:'rgba(246,242,234,.5)', animationDelay:'1.4s' }}>Tippe rechts für weiter, links für zurück</div>
+    </>
+  )});
+  if (r.total===0) return cards;
+  cards.push({ id:'total', bg:`linear-gradient(160deg, ${accent} 0%, ${deep} 100%)`, fg:paper, render:()=>{
+    return (
+      <>
+        <ReviewEyebrow color="rgba(246,242,234,.7)">Besuche</ReviewEyebrow>
+        <div style={{ marginTop:30 }}><ReviewText color="rgba(246,242,234,.85)" delay=".1s" size={28}>Du warst</ReviewText></div>
+        <ReviewBig color={paper} size={168}><ReviewCount value={r.total}/></ReviewBig>
+        <ReviewText color="rgba(246,242,234,.85)" delay=".5s" size={28}>mal an der Wand.</ReviewText>
+        {r.goal>0&&(
+          <div className="yr-up" style={{ marginTop:38, animationDelay:'1.1s' }}>
+            <div style={{ fontFamily:'system-ui', fontSize:13, letterSpacing:'.06em', color:'rgba(246,242,234,.75)' }}>Jahresziel {r.goal} · {r.goalPct} %</div>
+            <div style={{ marginTop:8, height:10, borderRadius:999, background:'rgba(246,242,234,.2)', overflow:'hidden' }}>
+              <div className="yr-anim" style={{ height:'100%', width:`${Math.min(100,r.goalPct)}%`, background:paper, borderRadius:999, transformOrigin:'left', animation:'yrGrowX 1.2s 1.3s cubic-bezier(.2,.8,.2,1) both' }}/>
+            </div>
+            <div style={{ marginTop:12, fontFamily:'Newsreader,serif', fontStyle:'italic', fontSize:20, color:paper }}>{r.goalPct>=100?'Ziel geknackt. Respekt.':`Noch ${r.goal-r.total} bis zum Ziel – fast!`}</div>
+          </div>
+        )}
+      </>
+    );
+  }});
+  if (r.topMonth) {
+    const max=Math.max(...r.months);
+    cards.push({ id:'month', bg:paper, fg:ink, render:()=>(
+      <>
+        <ReviewEyebrow color="rgba(41,38,27,.5)">Dein stärkster Monat</ReviewEyebrow>
+        <div style={{ marginTop:24 }}><ReviewBig color={ink} size={78}>{r.topMonth.name}</ReviewBig></div>
+        <ReviewText color="rgba(41,38,27,.7)" delay=".5s">{r.topMonth.count} Besuche – {r.topMonth.count>=8?'da warst du kaum noch zu Hause.':'dein Hoch des Jahres.'}</ReviewText>
+        <div style={{ display:'flex', alignItems:'flex-end', gap:6, height:200, marginTop:40 }}>
+          {r.months.map((n,i)=>(
+            <div key={i} style={{ flex:1, display:'flex', flexDirection:'column', alignItems:'center', gap:6, height:'100%', justifyContent:'flex-end' }}>
+              <div className="yr-anim" style={{ width:'100%', height:`${max?Math.max(3,(n/max)*100):3}%`, borderRadius:6, background:i===r.topMonth.index?accent:'rgba(41,38,27,.14)', transformOrigin:'bottom', animation:`yrGrowY .8s ${0.6+i*0.06}s cubic-bezier(.2,.8,.2,1) both` }}/>
+              <div style={{ fontFamily:'system-ui', fontSize:10, color:'rgba(41,38,27,.5)' }}>{'JFMAMJJASOND'[i]}</div>
+            </div>
+          ))}
+        </div>
+        <div className="yr-up" style={{ marginTop:18, fontFamily:'system-ui', fontSize:14, color:'rgba(41,38,27,.6)', animationDelay:'1.5s' }}>In {r.monthsHit} von 12 Monaten unterwegs.</div>
+      </>
+    )});
+  }
+  if (r.topWeekday) {
+    const max=Math.max(...r.weekdays);
+    cards.push({ id:'weekday', bg:`linear-gradient(200deg, ${deep} 0%, ${ink} 100%)`, fg:paper, render:()=>(
+      <>
+        <ReviewEyebrow color="rgba(246,242,234,.6)">Dein Boulder-Tag</ReviewEyebrow>
+        <div style={{ marginTop:24 }}><ReviewBig color={paper} size={84}>{r.topWeekday.name}</ReviewBig></div>
+        <ReviewText color="rgba(246,242,234,.75)" delay=".5s">{r.topWeekday.count}× warst du an einem {r.topWeekday.name} da.</ReviewText>
+        <div style={{ display:'flex', justifyContent:'space-between', marginTop:44 }}>
+          {r.weekdays.map((n,i)=>(
+            <div key={i} style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:8 }}>
+              <div className="yr-anim" style={{ width:34, height:34, borderRadius:'50%', background:i===r.topWeekday.index?accent:'rgba(246,242,234,.12)', border:i===r.topWeekday.index?`2px solid ${paper}`:'none', transform:`scale(${0.55+0.45*(max?n/max:0)})`, animation:`yrPop .6s ${0.7+i*0.08}s both` }}/>
+              <div style={{ fontFamily:'system-ui', fontSize:11, color:'rgba(246,242,234,.6)' }}>{['Mo','Di','Mi','Do','Fr','Sa','So'][i]}</div>
+            </div>
+          ))}
+        </div>
+        {r.bestWeek>1&&<div className="yr-up" style={{ marginTop:34, fontFamily:'Newsreader,serif', fontStyle:'italic', fontSize:21, color:paper, animationDelay:'1.5s' }}>Rekordwoche: {r.bestWeek}× in einer Woche.</div>}
+      </>
+    )});
+  }
+  cards.push({ id:'streak', bg:`radial-gradient(100% 70% at 50% 100%, ${accent} 0%, ${ink} 75%)`, fg:paper, render:()=>{
+    return (
+      <div style={{ textAlign:'center', marginTop:30 }}>
+        <ReviewEyebrow color="rgba(246,242,234,.6)">Längster Streak</ReviewEyebrow>
+        <div className="yr-anim" style={{ fontSize:64, marginTop:30, animation:'yrFloat 2.4s ease-in-out infinite' }}>🔥</div>
+        <ReviewBig color={paper} size={170}><ReviewCount value={r.longestStreak} duration={900}/></ReviewBig>
+        <ReviewText color="rgba(246,242,234,.85)" size={28}>{r.longestStreak===1?'Woche':'Wochen'} in Folge</ReviewText>
+        {r.pauseWeeks>0&&<div className="yr-up" style={{ marginTop:24, fontFamily:'system-ui', fontSize:13, color:'rgba(246,242,234,.6)', animationDelay:'1s' }}>{r.pauseWeeks} Pausen-{r.pauseWeeks===1?'Woche':'Wochen'} haben deinen Streak geschützt.</div>}
+      </div>
+    );
+  }});
+  if (r.routeDays>0) {
+    const rows=GRADES.filter((g)=>r.gradeDays[g.k]>0);
+    const max=Math.max(...rows.map((g)=>r.gradeDays[g.k]));
+    const hard=r.hardest&&GRADES.find((g)=>g.k===r.hardest.key);
+    cards.push({ id:'grades', bg:paper, fg:ink, render:()=>(
+      <>
+        <ReviewEyebrow color="rgba(41,38,27,.5)">Deine Farben</ReviewEyebrow>
+        <div style={{ marginTop:20 }}><ReviewText color={ink} delay=".1s" size={30} italic={false}>An {r.routeDays} Tagen hast du deine Routen notiert.</ReviewText></div>
+        <div style={{ marginTop:30, display:'flex', flexDirection:'column', gap:12 }}>
+          {rows.map((g,i)=>(
+            <div key={g.k} style={{ display:'flex', alignItems:'center', gap:10 }}>
+              <div style={{ width:64, fontFamily:'system-ui', fontSize:13, color:'rgba(41,38,27,.7)' }}>{GRADE_NAMES[g.k]}</div>
+              <div style={{ flex:1, height:22 }}>
+                <div className="yr-anim" style={{ height:'100%', width:`${Math.max(6,(r.gradeDays[g.k]/max)*100)}%`, borderRadius:6, background:g.hex, border:g.k==='w'?'1px solid rgba(41,38,27,.2)':'none', transformOrigin:'left', animation:`yrGrowX .8s ${0.4+i*0.1}s cubic-bezier(.2,.8,.2,1) both` }}/>
+              </div>
+              <div style={{ width:30, textAlign:'right', fontFamily:'Newsreader,serif', fontSize:20, color:ink }}>{r.gradeDays[g.k]}</div>
+            </div>
+          ))}
+        </div>
+        {hard&&(
+          <div className="yr-up" style={{ marginTop:34, padding:'16px 18px', borderRadius:16, background:'rgba(41,38,27,.05)', animationDelay:`${0.6+rows.length*0.1}s` }}>
+            <div style={{ fontFamily:'system-ui', fontSize:12, letterSpacing:'.12em', textTransform:'uppercase', color:'rgba(41,38,27,.5)', fontWeight:700 }}>Schwierigste Farbe</div>
+            <div style={{ display:'flex', alignItems:'center', gap:10, marginTop:8 }}>
+              <span style={{ width:18, height:18, borderRadius:'50%', background:hard.hex, border:'1px solid rgba(41,38,27,.15)' }}/>
+              <span style={{ fontFamily:'Newsreader,serif', fontSize:24, color:ink }}>{GRADE_NAMES[hard.k]} <span style={{ fontSize:16, color:'rgba(41,38,27,.55)' }}>({hard.label})</span></span>
+            </div>
+            <div style={{ fontFamily:'Newsreader,serif', fontStyle:'italic', fontSize:17, color:'rgba(41,38,27,.7)', marginTop:4 }}>Zum ersten Mal am {dateFmtLong(parseISO(r.hardest.first))}.</div>
+          </div>
+        )}
+      </>
+    )});
+  }
+  {
+    const L=r.levels, tot=Math.max(1,L.leicht+L.normal+L.stark);
+    const parts=[['leicht','Leicht'],['normal','Normal'],['stark','Stark']].map(([k,label])=>({k,label,n:L[k],pct:Math.round(L[k]/tot*100)}));
+    const top=[...parts].sort((a,b)=>b.n-a.n)[0];
+    const quip=top.k==='stark'?'Du hast dich nicht geschont.':top.k==='leicht'?'Locker bleiben ist auch eine Kunst.':'Schön ausgewogen.';
+    cards.push({ id:'intensity', bg:soft, fg:ink, render:()=>(
+      <>
+        <ReviewEyebrow color="rgba(41,38,27,.55)">Intensität</ReviewEyebrow>
+        <div style={{ marginTop:24 }}><ReviewBig color={ink} size={70}>{quip}</ReviewBig></div>
+        <div className="yr-anim" style={{ display:'flex', height:56, borderRadius:16, overflow:'hidden', marginTop:44, transformOrigin:'left', animation:'yrGrowX 1s .7s cubic-bezier(.2,.8,.2,1) both' }}>
+          {parts.filter((p)=>p.n>0).map((p)=><div key={p.k} style={{ flex:p.n, background:levelColor(accent,p.k) }}/>)}
+        </div>
+        <div style={{ display:'flex', justifyContent:'space-between', marginTop:14 }}>
+          {parts.map((p,i)=>(
+            <div key={p.k} className="yr-up" style={{ animationDelay:`${1.2+i*0.15}s` }}>
+              <div style={{ display:'flex', alignItems:'center', gap:6, fontFamily:'system-ui', fontSize:13, color:'rgba(41,38,27,.7)' }}><span style={{ width:10, height:10, borderRadius:'50%', background:levelColor(accent,p.k) }}/>{p.label}</div>
+              <div style={{ fontFamily:'Newsreader,serif', fontSize:30, color:ink }}>{p.pct} %</div>
+            </div>
+          ))}
+        </div>
+      </>
+    )});
+  }
+  if (r.buddyWeeks>0) {
+    const name=r.buddyName||'Dein Buddy';
+    cards.push({ id:'buddy', bg:`linear-gradient(140deg, ${accent} 0%, ${mixHex(accent,'#b3543a',0.45)} 100%)`, fg:paper, render:()=>(
+      <div style={{ textAlign:'center', marginTop:30 }}>
+        <ReviewEyebrow color="rgba(246,242,234,.7)">Seilschaft</ReviewEyebrow>
+        <div style={{ display:'flex', justifyContent:'center', gap:0, marginTop:40 }}>
+          <div className="yr-pop" style={{ width:96, height:96, borderRadius:'50%', background:paper, color:ink, display:'flex', alignItems:'center', justifyContent:'center', fontFamily:'Newsreader,serif', fontSize:30, animationDelay:'.2s' }}>Du</div>
+          <div className="yr-pop" style={{ width:96, height:96, borderRadius:'50%', marginLeft:-18, background:ink, color:paper, display:'flex', alignItems:'center', justifyContent:'center', fontFamily:'Newsreader,serif', fontSize:30, border:`3px solid ${paper}`, animationDelay:'.45s' }}>{name.slice(0,1).toUpperCase()}</div>
+        </div>
+        <div style={{ marginTop:34 }}><ReviewBig color={paper} size={110} delay=".7s">{r.buddyWeeks}</ReviewBig></div>
+        <ReviewText color="rgba(246,242,234,.9)" delay="1s" size={26}>{r.buddyWeeks===1?'Woche':'Wochen'} zusammen mit {name}.</ReviewText>
+      </div>
+    )});
+  }
+  if (r.trainingTotal>0) {
+    cards.push({ id:'training', bg:ink, fg:paper, render:()=>(
+      <>
+        <ReviewEyebrow color="rgba(246,242,234,.6)">Neben der Wand</ReviewEyebrow>
+        <div style={{ marginTop:24 }}><ReviewBig color={paper} size={130}>{r.trainingTotal}</ReviewBig></div>
+        <ReviewText color="rgba(246,242,234,.8)" size={26}>Trainings in {r.trainingTypes} {r.trainingTypes===1?'Disziplin':'Disziplinen'}.</ReviewText>
+        {r.topActivity&&(
+          <div className="yr-up" style={{ marginTop:40, display:'flex', alignItems:'center', gap:14, padding:'16px 18px', borderRadius:18, background:'rgba(246,242,234,.08)', animationDelay:'1s' }}>
+            <span style={{ width:44, height:44, borderRadius:'50%', background:r.topActivity.color, flexShrink:0 }}/>
+            <div>
+              <div style={{ fontFamily:'system-ui', fontSize:12, letterSpacing:'.12em', textTransform:'uppercase', color:'rgba(246,242,234,.55)', fontWeight:700 }}>Liebling</div>
+              <div style={{ fontFamily:'Newsreader,serif', fontSize:26, color:paper }}>{r.topActivity.label} · {r.topActivity.count}×</div>
+            </div>
+          </div>
+        )}
+      </>
+    )});
+  }
+  cards.push({ id:'summary', bg:`linear-gradient(170deg, ${PAPER} 0%, ${soft} 100%)`, fg:ink, final:true, render:({ onShare, onSave, onRestart, busy })=>(
+    <>
+      <ReviewEyebrow color="rgba(41,38,27,.5)">Dein Jahr {r.year} in Kürze</ReviewEyebrow>
+      <div className="yr-pop" style={{ marginTop:22, padding:'22px 20px', borderRadius:22, background:'#fbf8f1', boxShadow:'0 20px 50px rgba(41,38,27,.18)', animationDelay:'.15s' }}>
+        <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'18px 14px' }}>
+          {[[r.total,'Besuche'],[`${r.longestStreak} W.`,'Längster Streak'],[r.topMonth?r.topMonth.name:'–','Stärkster Monat'],[r.topWeekday?r.topWeekday.name:'–','Lieblingstag'],[r.hardest?GRADE_NAMES[r.hardest.key]:'–','Schwierigste Farbe'],[r.badgesEarned,'Abzeichen']].map(([v,l],i)=>(
+            <div key={i}>
+              <div style={{ fontFamily:'Newsreader,serif', fontSize:30, lineHeight:1, color:ink, fontVariantNumeric:'oldstyle-nums' }}>{v}</div>
+              <div style={{ fontFamily:'system-ui', fontSize:11, letterSpacing:'.08em', textTransform:'uppercase', color:'rgba(41,38,27,.5)', marginTop:4 }}>{l}</div>
+            </div>
+          ))}
+        </div>
+        <div style={{ marginTop:18, paddingTop:14, borderTop:'0.5px solid rgba(41,38,27,.15)', fontFamily:'Newsreader,serif', fontStyle:'italic', fontSize:17, color:ink }}>«Der Berg kennt deinen Namen.»</div>
+      </div>
+      <div className="yr-up" style={{ display:'flex', gap:10, marginTop:22, animationDelay:'.6s' }}>
+        <button type="button" data-review-control onClick={onShare} disabled={busy} style={{ flex:1, padding:'15px 0', borderRadius:14, border:0, background:ink, color:paper, fontFamily:'system-ui', fontSize:15, fontWeight:600, cursor:'pointer', opacity:busy?.6:1 }}>{busy?'…':'Teilen'}</button>
+        <button type="button" data-review-control onClick={onSave} disabled={busy} style={{ padding:'15px 18px', borderRadius:14, border:'0.5px solid rgba(41,38,27,.25)', background:'transparent', color:ink, fontFamily:'system-ui', fontSize:15, cursor:'pointer' }}>Bild speichern</button>
+      </div>
+      <button type="button" data-review-control onClick={onRestart} className="yr-up" style={{ display:'block', margin:'14px auto 0', border:0, background:'transparent', color:'rgba(41,38,27,.6)', fontFamily:'system-ui', fontSize:14, textDecoration:'underline', cursor:'pointer', animationDelay:'.8s' }}>Nochmal abspielen</button>
+    </>
+  )});
+  return cards;
+}
+
+async function buildYearReviewBlob(r, accent) {
+  if (document.fonts && document.fonts.ready) { try { await document.fonts.ready; } catch {} }
+  const W=1080, H=1920, c=document.createElement('canvas'); c.width=W; c.height=H;
+  const ctx=c.getContext('2d');
+  const g=ctx.createLinearGradient(0,0,0,H); g.addColorStop(0,mixHex(accent,INK,0.25)); g.addColorStop(1,INK);
+  ctx.fillStyle=g; ctx.fillRect(0,0,W,H);
+  ctx.fillStyle=accent; ctx.globalAlpha=0.55; ctx.beginPath(); ctx.moveTo(0,H); ctx.lineTo(180,H-300); ctx.lineTo(300,H-190); ctx.lineTo(480,H-420); ctx.lineTo(660,H-230); ctx.lineTo(790,H-330); ctx.lineTo(W,H-120); ctx.lineTo(W,H); ctx.closePath(); ctx.fill(); ctx.globalAlpha=1;
+  const px=100;
+  ctx.fillStyle='rgba(246,242,234,0.6)'; ctx.font='600 30px -apple-system, system-ui, sans-serif';
+  if ('letterSpacing' in ctx) ctx.letterSpacing='8px';
+  ctx.fillText(`SAMMELBUCH · ${toRoman(r.year)}`, px, 200);
+  if ('letterSpacing' in ctx) ctx.letterSpacing='0px';
+  ctx.fillStyle=PAPER; ctx.font='italic 60px Newsreader, serif'; ctx.fillText('Mein Boulderjahr', px, 310);
+  ctx.font='300 260px Newsreader, serif'; ctx.fillText(String(r.year), px-10, 540);
+  roundRectPath(ctx,px-20,640,W-2*px+40,800,48); ctx.fillStyle='#fbf8f1'; ctx.fill();
+  const items=[[String(r.total),'Besuche'],[`${r.longestStreak} W.`,'Längster Streak'],[r.topMonth?r.topMonth.name:'–','Stärkster Monat'],[r.topWeekday?r.topWeekday.name:'–','Lieblingstag'],[r.hardest?GRADE_NAMES[r.hardest.key]:'–','Schwierigste Farbe'],[String(r.badgesEarned),'Abzeichen']];
+  items.forEach(([v,l],i)=>{
+    const x=px+30+(i%2)*450, y=780+Math.floor(i/2)*230;
+    ctx.fillStyle=INK; ctx.font='84px Newsreader, serif'; ctx.fillText(v,x,y);
+    ctx.fillStyle='rgba(41,38,27,0.5)'; ctx.font='600 26px -apple-system, system-ui, sans-serif';
+    if ('letterSpacing' in ctx) ctx.letterSpacing='4px';
+    ctx.fillText(l.toUpperCase(),x,y+52);
+    if ('letterSpacing' in ctx) ctx.letterSpacing='0px';
+  });
+  ctx.fillStyle=INK; ctx.font='italic 44px Newsreader, serif'; ctx.fillText('«Der Berg kennt deinen Namen.»', px+30, 1390);
+  return new Promise((res)=>c.toBlob(res,'image/png'));
+}
+
+function YearReviewStory({ review, accent, onClose }) {
+  const cards=React.useMemo(()=>reviewCards(review,accent),[review,accent]);
+  const [index,setIndex]=React.useState(0);
+  const [paused,setPaused]=React.useState(false);
+  const [busy,setBusy]=React.useState(false);
+  const [run,setRun]=React.useState(0);
+  const press=React.useRef(null);
+  const card=cards[index];
+  const go=(delta)=>setIndex((i)=>{ const n=i+delta; if (n<0) return 0; if (n>=cards.length) return cards.length-1; return n; });
+  React.useEffect(()=>{
+    const onKey=(e)=>{ if (e.key==='Escape') onClose(); else if (e.key==='ArrowRight') go(1); else if (e.key==='ArrowLeft') go(-1); };
+    window.addEventListener('keydown',onKey); return ()=>window.removeEventListener('keydown',onKey);
+  },[]);
+  const share=async()=>{
+    if (busy) return; setBusy(true);
+    try {
+      const blob=await buildYearReviewBlob(review,accent);
+      const file=new File([blob],`boulderjahr-${review.year}.png`,{type:'image/png'});
+      if (navigator.canShare && navigator.canShare({files:[file]})) await navigator.share({ files:[file], title:`Mein Boulderjahr ${review.year}` });
+      else downloadBlob(blob,`boulderjahr-${review.year}.png`);
+    } catch (e) { if (!e || e.name!=='AbortError') alert('Bild konnte nicht geteilt werden.'); }
+    finally { setBusy(false); }
+  };
+  const save=async()=>{
+    if (busy) return; setBusy(true);
+    try { downloadBlob(await buildYearReviewBlob(review,accent),`boulderjahr-${review.year}.png`); }
+    catch { alert('Bild konnte nicht erstellt werden.'); }
+    finally { setBusy(false); }
+  };
+  const onDown=(e)=>{ if (e.target.closest('[data-review-control]')) return; press.current={t:Date.now(),x:e.clientX,w:e.currentTarget.getBoundingClientRect()}; setPaused(true); };
+  const onUp=(e)=>{
+    const p=press.current; press.current=null; setPaused(false);
+    if (!p||Date.now()-p.t>350) return;          // langes Drücken = nur pausieren
+    const rel=(p.x-p.w.left)/p.w.width;
+    if (rel<0.3) go(-1); else go(1);
+  };
+  return ReactDOM.createPortal(
+    <div role="dialog" aria-modal="true" aria-label={`Jahresrückblick ${review.year}`} style={{ position:'fixed', inset:0, zIndex:2147483000, background:'#000', display:'flex', justifyContent:'center' }}>
+      <style>{REVIEW_STYLE}</style>
+      <div onPointerDown={onDown} onPointerUp={onUp} onPointerCancel={()=>{press.current=null;setPaused(false);}} onContextMenu={(e)=>e.preventDefault()}
+        style={{ position:'relative', width:'100%', maxWidth:480, height:'100%', background:card.bg, color:card.fg, overflow:'hidden', userSelect:'none', WebkitUserSelect:'none', touchAction:'manipulation', transition:'background .5s' }}>
+        <div style={{ position:'absolute', top:'calc(env(safe-area-inset-top) + 10px)', left:12, right:12, display:'flex', gap:4, zIndex:3 }}>
+          {cards.map((c,i)=>(
+            <div key={c.id} style={{ flex:1, height:3, borderRadius:3, background:card.fg===INK?'rgba(41,38,27,.18)':'rgba(246,242,234,.3)', overflow:'hidden' }}>
+              <div key={i===index?`${run}-${index}`:i} onAnimationEnd={i===index&&!c.final?()=>go(1):undefined}
+                style={{ height:'100%', background:card.fg, width:i<index?'100%':i>index?0:undefined,
+                  animation:i===index?(c.final?'none':`yrProgress ${REVIEW_CARD_MS}ms linear forwards`):'none', animationPlayState:paused?'paused':'running', ...(i===index&&c.final?{width:'100%'}:{}) }}/>
+            </div>
+          ))}
+        </div>
+        <button type="button" data-review-control onClick={onClose} aria-label="Jahresrückblick schliessen"
+          style={{ position:'absolute', top:'calc(env(safe-area-inset-top) + 22px)', right:12, zIndex:4, width:36, height:36, borderRadius:'50%', border:0, background:card.fg===INK?'rgba(41,38,27,.08)':'rgba(246,242,234,.15)', color:card.fg, fontSize:16, cursor:'pointer' }}>✕</button>
+        <div key={`${run}-${card.id}`} style={{ position:'absolute', inset:0, padding:'calc(env(safe-area-inset-top) + 86px) 30px calc(env(safe-area-inset-bottom) + 40px)', display:'flex', flexDirection:'column', justifyContent:card.id==='intro'?'flex-start':'center' }}>
+          {card.render({ onShare:share, onSave:save, onRestart:()=>{ setIndex(0); setRun((n)=>n+1); }, busy })}
+        </div>
+      </div>
+    </div>, document.body
+  );
+}
+
 function App() {
   const [tab,setTab]=React.useState('sammeln');
   const [viz,setViz]=React.useState('month');
@@ -1735,6 +2085,8 @@ function App() {
   const activeBuddyWeeks=showDemo?[]:appData.buddyWeeks;
   const stats=React.useMemo(()=>computeStats(activeCheckins),[activeCheckins]);
   const badges=React.useMemo(()=>earnedBadges(stats),[stats]);
+  const [reviewOpen,setReviewOpen]=React.useState(false);
+  const review=React.useMemo(()=>reviewOpen?window.SammelbuchReview.compute(showDemo?{...appData,checkins:DEMO_CHECKINS,levels:{},routes:{},buddyWeeks:[],activities:{}}:appData,{year,activityTypes,longestStreak:stats.longestStreak,badgesEarned:badges.filter((b)=>b.earned).length}):null,[reviewOpen,appData,showDemo,year,activityTypes,stats,badges]);
   const checkedInToday=activeCheckins.includes(todayISO);
 
   React.useEffect(()=>{
@@ -1932,14 +2284,15 @@ function App() {
           <button className="twk-btn secondary" style={{margin:'8px 0 0 8px'}} onClick={()=>saveBackup(legacy.snapshot,'-lokal')}>Lokale Daten sichern</button>
         </div>}
         <div style={{position:'relative',zIndex:1}}>
-          {tab==='sammeln'&&<SammelnScreen stats={stats} accent={appData.accent} viz={viz} setViz={setViz} goal={appData.goal} onCheckin={onCheckin} checkedInToday={checkedInToday} todayISO={todayISO} showDemo={showDemo} year={year} levels={activeLevels} routes={activeRoutes} onNachtragen={()=>setNachtragenOpen(true)} activityTypes={activityTypes} activities={activeActivities} onToggleActivity={canEdit?toggleActivity:null} checkins={activeCheckins} buddyWeeks={activeBuddyWeeks} buddyName={appData.buddyName} onBuddyConfirm={canEdit?(week)=>toggleBuddyWeek(week,true):null} canEdit={canEdit} gpsHint={gpsActive?gpsStatus:''} gpsSuggest={gpsSuggest} onGpsConfirm={onGpsConfirm} onGpsDismiss={onGpsDismiss}/>}
+          {tab==='sammeln'&&<SammelnScreen stats={stats} accent={appData.accent} viz={viz} setViz={setViz} goal={appData.goal} onReview={()=>setReviewOpen(true)} onCheckin={onCheckin} checkedInToday={checkedInToday} todayISO={todayISO} showDemo={showDemo} year={year} levels={activeLevels} routes={activeRoutes} onNachtragen={()=>setNachtragenOpen(true)} activityTypes={activityTypes} activities={activeActivities} onToggleActivity={canEdit?toggleActivity:null} checkins={activeCheckins} buddyWeeks={activeBuddyWeeks} buddyName={appData.buddyName} onBuddyConfirm={canEdit?(week)=>toggleBuddyWeek(week,true):null} canEdit={canEdit} gpsHint={gpsActive?gpsStatus:''} gpsSuggest={gpsSuggest} onGpsConfirm={onGpsConfirm} onGpsDismiss={onGpsDismiss}/>}
           {tab==='erfolge'&&<ErfolgeScreen stats={stats} badges={badges}/>}
-          {tab==='jahr'&&<JahrScreen stats={stats} badges={badges} accent={appData.accent} year={year} levels={activeLevels} activityTypes={activityTypes} activities={activeActivities}/>}
+          {tab==='jahr'&&<JahrScreen stats={stats} badges={badges} accent={appData.accent} year={year} levels={activeLevels} activityTypes={activityTypes} activities={activeActivities} onReview={()=>setReviewOpen(true)}/>}
         </div>
         <BottomNav tab={tab} setTab={setTab}/>
         {checkinActive&&<CheckinMoment motion={motion} total={stats.total} todayDate={TODAY} accent={appData.accent} onDone={onCheckinDone}/>}
         {nachtragenOpen&&<NachtragenDialog year={year} checkins={appData.checkins} accent={appData.accent} levels={appData.levels} onToggle={canEdit?toggleDay:null} onSetLevel={canEdit?setDayLevel:null} routes={appData.routes} onSetRoutes={canEdit?setRouteCounts:null} buddyWeeks={appData.buddyWeeks} onToggleBuddyWeek={canEdit?toggleBuddyWeek:null} activities={activities} activityTypes={activityTypes} onToggleActivity={canEdit?toggleActivity:null} onClose={()=>setNachtragenOpen(false)}/>}
         {authOpen&&<AuthCard onClose={()=>setAuthOpen(false)}/>}
+        {reviewOpen&&review&&<YearReviewStory review={review} accent={appData.accent} onClose={()=>setReviewOpen(false)}/>}
         {horoskopVisible&&<HoroskopMoment stats={stats} todayISO={todayISO} onDone={()=>setHoroskopVisible(false)}/>}
         {!checkinActive&&newlyEarnedBadges.length>0&&<BadgeUnlockMoment badge={newlyEarnedBadges[0]} onDone={onBadgeUnlockDone}/>}
         {levelPromptISO&&<LevelPrompt accent={appData.accent} currentLevel={appData.levels[levelPromptISO]||'normal'} onPick={(level)=>{setLevelPromptISO(null);setDayLevel(levelPromptISO,level);}} onClose={()=>setLevelPromptISO(null)}/>}

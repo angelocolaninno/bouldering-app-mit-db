@@ -2,7 +2,7 @@ const http=require('node:http');
 const fs=require('node:fs');
 const path=require('node:path');
 const root=path.resolve(__dirname,'..');
-const publicFiles=new Set(['index.html','Sammelbuch.html','data-model.js','cloud-store.js','gym-location.js','sw.js','manifest.json','icon-192.svg','icon-512.svg']);
+const publicFiles=new Set(['index.html','Sammelbuch.html','data-model.js','cloud-store.js','gym-location.js','year-review.js','sw.js','manifest.json','icon-192.svg','icon-512.svg']);
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.json':'application/json','.svg':'image/svg+xml'};
 http.createServer((req,res)=>{
   const name=new URL(req.url,'http://localhost').pathname.slice(1)||'index.html';
