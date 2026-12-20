@@ -58,6 +58,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.min.js"></script>
   <script src="./data-model.js"></script>
   <script src="./cloud-store.js"></script>
+  <script src="./gym-location.js"></script>
   <script type="text/babel">
 
 // ─────────────────────────────────────────────────────────────
@@ -65,7 +66,7 @@
 // ─────────────────────────────────────────────────────────────
 const YEAR = new Date().getFullYear();          // aktuelles Jahr — rollt automatisch weiter
 const TODAY = (() => { const d = new Date(); d.setHours(0,0,0,0); return d; })();
-const APP_VERSION = 'v23';                       // sichtbar unten + sollte mit sw.js CACHE_NAME übereinstimmen
+const APP_VERSION = 'v24';                       // sichtbar unten + sollte mit sw.js CACHE_NAME übereinstimmen
 
 // ── Supabase (Cloud-Sync + Login) ──
 const SUPABASE_URL = 'https://spjjxmoutbqubakvshpm.supabase.co';
@@ -1066,7 +1067,7 @@ function VizSegment({ value, onChange }) {
   );
 }
 
-function SammelnScreen({ stats, accent, viz, setViz, goal, onCheckin, checkedInToday, todayISO, showDemo, year=YEAR, levels={}, routes={}, onToggleDay, onSetLevel, onNachtragen, activityTypes=[], activities={}, onToggleActivity, checkins=[], buddyWeeks, buddyName, onBuddyConfirm, canEdit=true }) {
+function SammelnScreen({ stats, accent, viz, setViz, goal, onCheckin, checkedInToday, todayISO, showDemo, year=YEAR, levels={}, routes={}, onToggleDay, onSetLevel, onNachtragen, activityTypes=[], activities={}, onToggleActivity, checkins=[], buddyWeeks, buddyName, onBuddyConfirm, canEdit=true, gpsHint='', gpsSuggest=false, onGpsConfirm, onGpsDismiss }) {
   const remaining=Math.max(0,goal-stats.total);
   const goalHint=remaining===0?'Jahresziel erreicht — stark!':`Noch ${remaining} ${remaining===1?'Besuch':'Besuche'} bis zum Jahresziel.`;
   const goalPct=Math.min(100,Math.round((stats.total/goal)*100));
@@ -1106,6 +1107,17 @@ function SammelnScreen({ stats, accent, viz, setViz, goal, onCheckin, checkedInT
         <div style={{ fontSize:12, color:'rgba(41,38,27,0.45)', marginTop:8, textAlign:'center', fontFamily:'system-ui' }}>
           {viewingPast?`Vergangenes Jahr · ${stats.total} Besuche.`:checkedInToday?`Nice. #${stats.total} dieses Jahr.`:showDemo?`Demo · ${stats.total} Besuche angezeigt.`:goalHint}
         </div>
+        {gpsHint&&!showDemo&&!viewingPast&&!checkedInToday&&<div style={{ fontSize:11, color:'rgba(41,38,27,0.4)', marginTop:4, textAlign:'center', fontFamily:'system-ui' }}>📍 {gpsHint}</div>}
+        {gpsSuggest&&!showDemo&&!viewingPast&&!checkedInToday&&(
+          <div role="dialog" aria-label="GPS-Check-in" style={{ marginTop:12, padding:'14px 16px', borderRadius:14, background:'#29261b', color:'#f6f2ea', fontFamily:'system-ui' }}>
+            <div style={{ fontFamily:'Newsreader,serif', fontSize:18, lineHeight:1.25 }}>📍 Du bist in der {window.SammelbuchGym.GYM.name}.</div>
+            <div style={{ fontSize:13, opacity:.75, marginTop:3 }}>Heute als Bouldertag stempeln?</div>
+            <div style={{ display:'flex', gap:8, marginTop:12 }}>
+              <button onClick={onGpsConfirm} disabled={!canEdit} style={{ flex:1, padding:'10px 12px', border:0, borderRadius:10, background:accent, color:'#fff', fontSize:14, fontWeight:600, cursor:'pointer' }}>Ja, stempeln</button>
+              <button onClick={onGpsDismiss} style={{ flex:1, padding:'10px 12px', border:'0.5px solid rgba(246,242,234,0.35)', borderRadius:10, background:'transparent', color:'#f6f2ea', fontSize:14, cursor:'pointer' }}>Nein, heute nicht</button>
+            </div>
+          </div>
+        )}
         {!showDemo&&!viewingPast&&<ActivityRow types={activityTypes} todayISO={todayISO} activities={activities} onToggle={onToggleActivity}/>}
       </div>
       {!showDemo&&!viewingPast&&(
@@ -1602,6 +1614,9 @@ function legacySignature(snapshot) {
   return String(hash>>>0);
 }
 
+const GPS_KEY='sammelbuch-gps-checkin-v1';
+const GPS_DISMISSED_KEY='sammelbuch-gps-dismissed-v1';
+const GPS_OPTIONS={enableHighAccuracy:true,timeout:20000,maximumAge:60000};
 function App() {
   const [tab,setTab]=React.useState('sammeln');
   const [viz,setViz]=React.useState('month');
@@ -1619,6 +1634,10 @@ function App() {
   const [legacy]=React.useState(legacyData);
   const [legacyClaim,setLegacyClaim]=React.useState(()=>localStorage.getItem('sammelbuch-legacy-import-v2')||'');
   const [legacyDismissed,setLegacyDismissed]=React.useState(()=>localStorage.getItem('sammelbuch-legacy-dismissed-v1')||'');
+  const [gpsOn,setGpsOn]=React.useState(()=>localStorage.getItem(GPS_KEY)==='1');
+  const [gpsStatus,setGpsStatus]=React.useState('');
+  const [gpsSuggest,setGpsSuggest]=React.useState(false);
+  const [gpsDismissedDay,setGpsDismissedDay]=React.useState(()=>localStorage.getItem(GPS_DISMISSED_KEY)||'');
   const [cloud,setCloud]=React.useState({user:null,snapshot:Data.emptySnapshot(),status:'loading',ready:false,busy:false,error:'',lastSynced:null});
   const fileInputRef=React.useRef(null);
   const storeRef=React.useRef(null);
@@ -1695,8 +1714,52 @@ function App() {
       const fresh=Data.yearView(store.getState().snapshot,YEAR);
       setNewlyEarnedBadges(earnedBadges(computeStats(fresh.checkins)).filter(b=>b.earned&&!before.has(b.id)));
       setCheckinActive(true);
+      return true;
     }
+    return false;
   };
+  // GPS-Check-in: solange die App offen ist, wird der Standort beim Öffnen und alle 2 Minuten geprüft.
+  // Liegt er in der Minimum Leutsch, wird der heutige Tag automatisch gestempelt (eine Browser-App kann nicht im Hintergrund orten).
+  const gym=window.SammelbuchGym.GYM;
+  const setGpsPreference=(on)=>{
+    if (on&&!navigator.geolocation) {setNotice('Dieses Gerät bietet keinen Standortzugriff an.');return;}
+    setGpsOn(on);setGpsStatus('');
+    try {on?localStorage.setItem(GPS_KEY,'1'):localStorage.removeItem(GPS_KEY);} catch {}
+  };
+  const onGpsConfirm=()=>{setGpsSuggest(false);onCheckin();};
+  const onGpsDismiss=()=>{setGpsSuggest(false);setGpsDismissedDay(todayISO);try {localStorage.setItem(GPS_DISMISSED_KEY,todayISO);} catch {}};
+  const gpsActive=gpsOn&&canEdit&&!checkedInToday&&year===YEAR&&!gpsSuggest&&gpsDismissedDay!==todayISO;
+  React.useEffect(()=>{
+    if (!gpsActive||!navigator.geolocation) return;
+    let cancelled=false, busy=false, last=0;
+    const probe=()=>{
+      if (cancelled||busy||document.hidden||Date.now()-last<60000) return;
+      busy=true;last=Date.now();setGpsStatus('Standort wird geprüft…');
+      navigator.geolocation.getCurrentPosition((pos)=>{
+        busy=false;
+        if (cancelled) return;
+        const result=window.SammelbuchGym.checkPosition(pos.coords);
+        if (result.atGym) {
+          setGpsStatus('');setGpsSuggest(true);
+        } else if (result.reason==='inaccurate') {
+          setGpsStatus('Standort zu ungenau, versuche es gleich nochmal.');
+        } else {
+          const away=result.distance>=1000?`${(result.distance/1000).toFixed(1).replace('.',',')} km`:`${result.distance} m`;
+          setGpsStatus(`GPS-Check-in aktiv · ${gym.name} ist ${away} entfernt.`);
+        }
+      },(error)=>{
+        busy=false;
+        if (cancelled) return;
+        if (error.code===1) {setGpsPreference(false);setNotice('Standortzugriff wurde nicht erlaubt. GPS-Check-in ist ausgeschaltet. Du kannst ihn in den Einstellungen deines Geräts erlauben und hier wieder einschalten.');}
+        else setGpsStatus('GPS-Check-in aktiv · Standort gerade nicht verfügbar.');
+      },GPS_OPTIONS);
+    };
+    probe();
+    const timer=setInterval(probe,120000);
+    document.addEventListener('visibilitychange',probe);
+    window.addEventListener('focus',probe);
+    return ()=>{cancelled=true;clearInterval(timer);document.removeEventListener('visibilitychange',probe);window.removeEventListener('focus',probe);};
+  },[gpsActive]);
   const onCheckinDone=()=>{setCheckinActive(false);if(newlyEarnedBadges.length===0)setLevelPromptISO(todayISO);};
   const onBadgeUnlockDone=()=>{
     const remaining=newlyEarnedBadges.slice(1);
@@ -1790,7 +1853,7 @@ function App() {
           <button className="twk-btn secondary" style={{margin:'8px 0 0 8px'}} onClick={()=>saveBackup(legacy.snapshot,'-lokal')}>Lokale Daten sichern</button>
         </div>}
         <div style={{position:'relative',zIndex:1}}>
-          {tab==='sammeln'&&<SammelnScreen stats={stats} accent={appData.accent} viz={viz} setViz={setViz} goal={appData.goal} onCheckin={onCheckin} checkedInToday={checkedInToday} todayISO={todayISO} showDemo={showDemo} year={year} levels={activeLevels} routes={activeRoutes} onNachtragen={()=>setNachtragenOpen(true)} activityTypes={activityTypes} activities={activeActivities} onToggleActivity={canEdit?toggleActivity:null} checkins={activeCheckins} buddyWeeks={activeBuddyWeeks} buddyName={appData.buddyName} onBuddyConfirm={canEdit?(week)=>toggleBuddyWeek(week,true):null} canEdit={canEdit}/>}
+          {tab==='sammeln'&&<SammelnScreen stats={stats} accent={appData.accent} viz={viz} setViz={setViz} goal={appData.goal} onCheckin={onCheckin} checkedInToday={checkedInToday} todayISO={todayISO} showDemo={showDemo} year={year} levels={activeLevels} routes={activeRoutes} onNachtragen={()=>setNachtragenOpen(true)} activityTypes={activityTypes} activities={activeActivities} onToggleActivity={canEdit?toggleActivity:null} checkins={activeCheckins} buddyWeeks={activeBuddyWeeks} buddyName={appData.buddyName} onBuddyConfirm={canEdit?(week)=>toggleBuddyWeek(week,true):null} canEdit={canEdit} gpsHint={gpsActive?gpsStatus:''} gpsSuggest={gpsSuggest} onGpsConfirm={onGpsConfirm} onGpsDismiss={onGpsDismiss}/>}
           {tab==='erfolge'&&<ErfolgeScreen stats={stats} badges={badges}/>}
           {tab==='jahr'&&<JahrScreen stats={stats} badges={badges} accent={appData.accent} year={year} levels={activeLevels} activityTypes={activityTypes} activities={activeActivities}/>}
         </div>
@@ -1813,6 +1876,10 @@ function App() {
           <TweakSection label="Aktivitäten"><TweakActivityEditor types={activityTypes} onChange={setActivityTypesPersist}/></TweakSection>
           <TweakSection label="Buddy Streak"><TweakInput label="Name des Buddy" value={appData.buddyName} placeholder="z. B. Sam" onChange={setBuddyName}/></TweakSection>
         </fieldset>
+        <TweakSection label="GPS-Check-in">
+          <TweakToggle label={`Nachfragen in der ${gym.name}`} value={gpsOn} onChange={setGpsPreference}/>
+          <div style={{fontSize:11,color:'rgba(41,38,27,.6)',lineHeight:1.5}}>Wenn die App offen ist, prüft sie deinen Standort (nur auf diesem Gerät, er wird nicht gespeichert). Bist du in der Halle (ca. 60–90 m genau), fragt sie, ob sie den Tag stempeln soll. Gestempelt wird nur nach deinem Ja.</div>
+        </TweakSection>
         <TweakSection label="Ansicht"><TweakRadio label="Visualisierung" value={viz} options={[{value:'heat',label:'Jahr'},{value:'month',label:'Monat'}]} onChange={setViz}/><TweakRadio label="Animation" value={motion} options={[{value:'stamp',label:'Stempel'},{value:'fill',label:'Füllen'},{value:'rustle',label:'Rascheln'}]} onChange={setMotion}/></TweakSection>
         {years.length>1&&<TweakSection label="Jahr"><TweakRadio label="Anzeigen" value={year} options={years.map(y=>({value:y,label:String(y)}))} onChange={setYear}/></TweakSection>}
         <TweakSection label="Daten">
