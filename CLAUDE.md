@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A single-page PWA "Sammelbuch" — a yearly bouldering tracker: one stamp per gym day, badges, statistics, a shareable year card. Design philosophy is radical simplicity — the main "Heute gebouldert" tap stays a single action. Grades/buddy-weeks are optional detail, entered only via "Vergangenen Tag nachtragen", never forced on the main tap. Preserve that calm when adding features.
 
-- **Live:** https://angelocolaninno.github.io/bouldering-app-mit-db/ (GitHub Pages, served from `main`). The older `bouldering-sammelapp` repo/site is decommissioned (Pages disabled) — this repo is now the only official version.
+- **Live:** https://angelocolaninno.github.io/bouldering-app-mit-db/ (GitHub Pages, served from `main`). **Not the version in daily use (as of Dec 2026):** the owner uses the older `angelocolaninno/bouldering-sammelapp` (localStorage only, no login), because this version keeps asking to log in again. Port user-facing features to both repos until that is fixed.
 - **Language:** UI text is German (de-CH).
 
 ## Architecture (the big picture)
