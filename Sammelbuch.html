@@ -66,7 +66,7 @@
 // ─────────────────────────────────────────────────────────────
 const YEAR = new Date().getFullYear();          // aktuelles Jahr — rollt automatisch weiter
 const TODAY = (() => { const d = new Date(); d.setHours(0,0,0,0); return d; })();
-const APP_VERSION = 'v25';                       // sichtbar unten + sollte mit sw.js CACHE_NAME übereinstimmen
+const APP_VERSION = 'v26';                       // sichtbar unten + sollte mit sw.js CACHE_NAME übereinstimmen
 
 // ── Supabase (Cloud-Sync + Login) ──
 const SUPABASE_URL = 'https://spjjxmoutbqubakvshpm.supabase.co';
@@ -1901,6 +1901,7 @@ function App() {
     if (error) setNotice(`Abmelden fehlgeschlagen: ${error.message}`);
   };
   const statusText=!authReady?'Anmeldung wird geprüft…':!supaUser?'Melde dich an, um deine Daten auf allen Geräten zu nutzen.':cloud.status==='loading'?'Datenbank wird geladen…':cloud.status==='syncing'?'Wird in der Datenbank gespeichert…':cloud.status==='offline'?'Offline · letzter geladener Stand. Zum Speichern brauchst du eine Verbindung.':cloud.status==='error'?(cloud.error||'Die Datenbank ist momentan nicht erreichbar.'):cloud.ready?'In der Datenbank gespeichert ✓':'Letzter geladener Stand · Verbindung wird geprüft…';
+  const statusNeedsAttention=authReady&&(!supaUser||cloud.status==='error'||cloud.status==='offline');
   const statusPanel=(compact=false)=>(
     <div style={{fontSize:compact?11:13,lineHeight:1.5}}>
       {supaUser&&<div style={{fontWeight:600,wordBreak:'break-all'}}>{supaUser.email}</div>}
@@ -1915,7 +1916,12 @@ function App() {
     <IOSDevice>
       <input ref={fileInputRef} type="file" accept="application/json,.json" style={{display:'none'}} onChange={(e)=>{const file=e.target.files?.[0];if(file) importData(file);e.target.value='';}}/>
       <div style={{position:'relative',minHeight:'100dvh'}}>
-        <div style={{padding:'58px 20px 12px',background:'rgba(41,38,27,.035)',borderBottom:'1px solid rgba(41,38,27,.08)'}}>{statusPanel()}</div>
+        {/* Der Kontostatus steht nur dann oben, wenn etwas zu tun ist (abgemeldet, offline,
+            Fehler). Läuft alles, bleibt nur der Abstand für Notch und Zahnrad; Details und
+            „Jetzt aktualisieren“ gibt es weiterhin unter Einstellungen › Dein Konto. */}
+        {statusNeedsAttention
+          ? <div style={{padding:'58px 20px 12px',background:'rgba(41,38,27,.035)',borderBottom:'1px solid rgba(41,38,27,.08)'}}>{statusPanel()}</div>
+          : <div aria-hidden="true" style={{height:'calc(env(safe-area-inset-top) + 34px)'}}/>}
         {notice&&<div role="alert" style={{padding:'12px 20px',fontSize:13,background:'#f6f2ea'}}>{notice}<button aria-label="Hinweis schliessen" onClick={()=>setNotice('')} style={{float:'right',border:0,background:'none'}}>✕</button></div>}
         {legacy.error&&<div role="alert" style={{padding:'12px 20px',fontSize:13}}>Lokale Altdaten konnten nicht gelesen werden: {legacy.error}. Sie bleiben unverändert auf diesem Gerät.</div>}
         {showLegacyPrompt&&<div style={{position:'relative',padding:'14px 52px 14px 20px',fontSize:13,background:'#f6f2ea',lineHeight:1.5}}>

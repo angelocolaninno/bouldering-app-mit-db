@@ -1,6 +1,6 @@
 {
   "name": "sammelbuch",
-  "version": "25.0.0",
+  "version": "26.0.0",
   "private": true,
   "scripts": {
     "dev": "node scripts/serve.cjs",
