@@ -1,5 +1,5 @@
-const CACHE_NAME = 'sammelbuch-v27';
-const APP_SHELL = ['./Sammelbuch.html','./data-model.js','./cloud-store.js','./gym-location.js','./manifest.json','./icon-192.svg','./icon-512.svg'];
+const CACHE_NAME = 'sammelbuch-v28';
+const APP_SHELL = ['./Sammelbuch.html','./data-model.js','./cloud-store.js','./gym-location.js','./year-review.js','./manifest.json','./icon-192.svg','./icon-512.svg'];
 const CDN_URLS = [
   'https://unpkg.com/react@18.3.1/umd/react.production.min.js',
   'https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js',
