@@ -68,7 +68,7 @@
 // ─────────────────────────────────────────────────────────────
 const YEAR = new Date().getFullYear();          // aktuelles Jahr — rollt automatisch weiter
 const TODAY = (() => { const d = new Date(); d.setHours(0,0,0,0); return d; })();
-const APP_VERSION = 'v30';                       // sichtbar unten + sollte mit sw.js CACHE_NAME übereinstimmen
+const APP_VERSION = 'v31';                       // sichtbar unten + sollte mit sw.js CACHE_NAME übereinstimmen
 
 // ── Supabase (Cloud-Sync + Login) ──
 const SUPABASE_URL = 'https://spjjxmoutbqubakvshpm.supabase.co';
@@ -1619,6 +1619,52 @@ function LevelPrompt({ accent, currentLevel='normal', onPick, onClose }) {
   );
 }
 
+// Optionale Farb-Rückfrage nach der Stufe (wie in der Sammelapp): welche Farben heute, wie viele.
+function GradePrompt({ initial={}, onSave, onClose }) {
+  const [busy, setBusy] = React.useState(false);
+  const [counts, setCounts] = React.useState(initial);
+  const toggle = (id) => setCounts((c) => {
+    const next = ((c[id]||0) + 1) % 4;
+    if (next===0) { const {[id]:_, ...rest}=c; return rest; }
+    return {...c, [id]:next};
+  });
+  return (
+    <div onClick={onClose} style={{ position:'absolute', inset:0, zIndex:215, background:'rgba(41,38,27,0.32)', display:'flex', flexDirection:'column', justifyContent:'flex-end' }}>
+      <div onClick={(e)=>e.stopPropagation()} style={{ background:'#f6f2ea', borderTopLeftRadius:24, borderTopRightRadius:24, padding:'22px 20px calc(env(safe-area-inset-bottom) + 24px)', boxShadow:'0 -10px 40px rgba(41,38,27,0.22)', maxHeight:'90vh', overflowY:'auto' }}>
+        <div style={{ display:'flex', alignItems:'baseline', justifyContent:'space-between', marginBottom:4 }}>
+          <div style={{ fontFamily:'Newsreader,serif', fontSize:22, fontWeight:500, color:'#29261b' }}>Welche Levels heute?</div>
+          <button onClick={onClose} style={{ appearance:'none', border:0, background:'transparent', color:'rgba(41,38,27,0.5)', fontSize:13, fontFamily:'system-ui', cursor:'pointer' }}>überspringen</button>
+        </div>
+        <div style={{ fontFamily:'Newsreader,serif', fontStyle:'italic', fontSize:13, color:'rgba(41,38,27,0.52)', marginBottom:18 }}>1× = wenig · 2× = einige · 3× = viele · 4× = zurück</div>
+        <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:8 }}>
+          {GRADES.map((g)=>{
+            const cnt=counts[g.k]||0, active=cnt>0;
+            return (
+              <button key={g.k} type="button" onClick={()=>toggle(g.k)}
+                style={{ display:'flex', alignItems:'center', gap:10, padding:'11px 13px', borderRadius:14,
+                  border:active?`1.5px solid ${g.hex}`:'0.5px solid rgba(41,38,27,0.14)',
+                  background:active?g.hex+'1a':'rgba(41,38,27,0.03)', cursor:'pointer', transition:'all .15s',
+                  WebkitTapHighlightColor:'transparent' }}>
+                <div style={{ width:22, height:22, borderRadius:'50%', background:g.hex, flexShrink:0, border:g.k==='w'?'1px solid rgba(41,38,27,0.25)':'none', boxShadow:'0 1px 3px rgba(41,38,27,0.18)' }}/>
+                <div style={{ flex:1, minWidth:0, textAlign:'left' }}>
+                  <div style={{ fontFamily:'system-ui', fontSize:11, fontWeight:600, color:'#29261b', lineHeight:1.2 }}>{g.label}</div>
+                  {active&&<div style={{ fontSize:10, color:'rgba(41,38,27,0.5)', marginTop:1 }}>{GRADE_COUNT_LABELS[cnt]}</div>}
+                </div>
+                <div style={{ display:'flex', gap:3, flexShrink:0 }}>
+                  {[1,2,3].map((i)=>(
+                    <div key={i} style={{ width:7, height:7, borderRadius:'50%', background:cnt>=i?g.hex:'rgba(41,38,27,0.12)', border:cnt>=i&&g.k==='w'?'1px solid rgba(41,38,27,0.3)':'none', transition:'background .12s' }}/>
+                  ))}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+        <button disabled={busy} onClick={async()=>{ if (busy) return; setBusy(true); try { await onSave(counts); } finally { setBusy(false); } }} style={{ opacity:busy?.6:1, marginTop:18, width:'100%', padding:'16px 24px', background:'#29261b', color:'#f6f2ea', border:0, borderRadius:16, fontFamily:'Newsreader,serif', fontSize:18, fontWeight:500, cursor:'pointer', boxShadow:'0 8px 24px rgba(41,38,27,0.18)' }}>{busy?'Speichere…':'Speichern'}</button>
+      </div>
+    </div>
+  );
+}
+
 // Login-Overlay: Passwort oder Magic Link per E-Mail.
 // Das Passwort ist wichtig für die installierte App auf dem iPhone: Ein Link aus der
 // Mail öffnet sich immer in Safari, und Safari teilt seinen Speicher nicht mit der
@@ -2225,6 +2271,7 @@ function App() {
   const [horoskopVisible,setHoroskopVisible]=React.useState(false);
   const [newlyEarnedBadges,setNewlyEarnedBadges]=React.useState([]);
   const [levelPromptISO,setLevelPromptISO]=React.useState(null);
+  const [gradePromptISO,setGradePromptISO]=React.useState(null);
   const [notice,setNotice]=React.useState('');
   const [authReady,setAuthReady]=React.useState(false);
   const [legacy]=React.useState(legacyData);
@@ -2276,7 +2323,7 @@ function App() {
         const changed=store.getState().user?.id!==user?.id;
         store.setUser(user);
         setAuthReady(true);
-        if (changed) {setNotice('');setNachtragenOpen(false);setCheckinActive(false);setNewlyEarnedBadges([]);setLevelPromptISO(null);setHoroskopVisible(false);setShowDemo(false);setYear(YEAR);}
+        if (changed) {setNotice('');setNachtragenOpen(false);setCheckinActive(false);setNewlyEarnedBadges([]);setLevelPromptISO(null);setGradePromptISO(null);setHoroskopVisible(false);setShowDemo(false);setYear(YEAR);}
         if (user) {setAuthOpen(false);store.refresh();}
       },0);
     });
@@ -2475,7 +2522,16 @@ function App() {
         {reviewOpen&&review&&<YearReviewStory review={review} accent={appData.accent} onClose={()=>setReviewOpen(false)}/>}
         {horoskopVisible&&<HoroskopMoment stats={stats} todayISO={todayISO} onDone={()=>setHoroskopVisible(false)}/>}
         {!checkinActive&&newlyEarnedBadges.length>0&&<BadgeUnlockMoment badge={newlyEarnedBadges[0]} onDone={onBadgeUnlockDone}/>}
-        {levelPromptISO&&<LevelPrompt accent={appData.accent} currentLevel={appData.levels[levelPromptISO]||'normal'} onPick={(level)=>{setLevelPromptISO(null);setDayLevel(levelPromptISO,level);}} onClose={()=>setLevelPromptISO(null)}/>}
+        {levelPromptISO&&<LevelPrompt accent={appData.accent} currentLevel={appData.levels[levelPromptISO]||'normal'} onPick={(level)=>{const iso=levelPromptISO;setLevelPromptISO(null);setDayLevel(iso,level);if(canEdit)setGradePromptISO(iso);}} onClose={()=>{const iso=levelPromptISO;setLevelPromptISO(null);if(canEdit)setGradePromptISO(iso);}}/>}
+        {gradePromptISO&&<GradePrompt initial={appData.routes[gradePromptISO]||{}} onSave={async(counts)=>{
+          // Nur geänderte Farben schreiben; jede Änderung wird einzeln in der Datenbank bestätigt.
+          const iso=gradePromptISO, before=appData.routes[iso]||{};
+          for (const g of GRADES) {
+            const value=counts[g.k]||0;
+            if (value!==(before[g.k]||0) && !(await setRouteCounts(iso,g.k,value))) return;
+          }
+          setGradePromptISO(null);
+        }} onClose={()=>setGradePromptISO(null)}/>}
       </div>
       <TweaksPanel title="Einstellungen">
         <TweakSection label="Dein Konto">
